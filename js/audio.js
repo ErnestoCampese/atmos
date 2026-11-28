@@ -234,8 +234,18 @@ const binaural = context => {
   p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = NEAR; p.rolloffFactor = ROLLOFF;
   return p;
 };
-/* front from back, in tone: above 3 kHz a sound ahead is a little brighter, one behind a good deal duller (in dB: +3 to -8) */
-const rearGain = b => b < 0 ? -3 * b : -8 * b;
+/* front from back, in tone, as the ear's own shape tells them (the "directional bands" found by Blauert): a sound
+   ahead is lifted around 4 kHz, one behind loses that band and is lifted around 1.2 kHz instead. Two bands, not a
+   dimming of all the highs, so a sound behind you is told by its colour and not by being quieter. `back`: -1 straight
+   ahead, 1 straight behind; in dB */
+const rearGain = b => b < 0 ? -3 * b : -7 * b;          // the band around 4 kHz: +3 ahead, -7 behind
+const backGain = b => Math.max(0, b) * 4;               // the band around 1.2 kHz: up to +4 behind
+const toneBands = context => {
+  const hi = context.createBiquadFilter(), lo = context.createBiquadFilter();
+  hi.type = 'peaking'; hi.frequency.value = 4000; hi.Q.value = 0.9;
+  lo.type = 'peaking'; lo.frequency.value = 1200; lo.Q.value = 1.1; hi.connect(lo);
+  return { hi, lo };
+};
 // how fast "Rise and fall" breathes and a sound wanders: 50 is how it was before (9 and 12 seconds), each end four times that
 const speedK = v => Math.pow(4, ((v ?? 50) - 50) / 50);
 // how far a sound wanders to either side of its place: the amount in degrees, up to 170; 100 is all the way round
@@ -282,13 +292,13 @@ function buildChain(t, context, dest) {
   n.wide = context.createGain(); n.dry.connect(n.wide); n.wide.connect(n.out);
   n.point = toPoint(context, 0);
   n.air = context.createBiquadFilter(); n.air.type = 'lowpass'; n.air.Q.value = 0.5;
-  n.rear = context.createBiquadFilter(); n.rear.type = 'highshelf'; n.rear.frequency.value = 3000;
+  { const tb = toneBands(context); n.rear = tb.hi; n.back = tb.lo; }
   n.panner = binaural(context);
   // after the panner, what makes a sound that circles you an "8D" one: a wider swing from ear to ear than the
   // panner gives (it leaves the far ear only 12 dB quieter), and a dip as it goes behind you. Still for any other sound
   n.orbit = context.createStereoPanner(); n.orbitGain = context.createGain();
-  n.point.connect(n.air); n.air.connect(n.rear); n.rear.connect(n.panner); n.panner.connect(n.orbit); n.orbit.connect(n.orbitGain); n.orbitGain.connect(n.out);
-  n.room = context.createGain(); n.rear.connect(n.room); n.room.connect(roomBus(dest));
+  n.point.connect(n.air); n.air.connect(n.rear); n.back.connect(n.panner); n.panner.connect(n.orbit); n.orbit.connect(n.orbitGain); n.orbitGain.connect(n.out);
+  n.room = context.createGain(); n.back.connect(n.room); n.room.connect(roomBus(dest));
   n.trem.connect(n.revSend); setReverbType(t, n);
   n.out.connect(dest);
   // a slow oscillator for "Rise and fall" (volume)
@@ -326,6 +336,8 @@ function wanderRig(n, context) {
   m.bS = g(); m.bC = g(); m.busS.connect(m.bS); m.busC.connect(m.bC);
   m.rear = context.createWaveShaper(); { const N = 257, c = new Float32Array(N); for (let i = 0; i < N; i++) c[i] = rearGain(i / (N - 1) * 2 - 1); m.rear.curve = c; }
   m.bS.connect(m.rear); m.bC.connect(m.rear); m.rear.connect(n.rear.gain);
+  m.back = context.createWaveShaper(); { const N = 257, c = new Float32Array(N); for (let i = 0; i < N; i++) c[i] = backGain(i / (N - 1) * 2 - 1); m.back.curve = c; }
+  m.bS.connect(m.back); m.bC.connect(m.back); m.back.connect(n.back.gain);
   /* 8D, only for a sound that circles you: the side it is on also pans it (as far as ORBIT_PAN towards that ear), and
      behind you it is a little quieter (ORBIT_DIP); `o8` turns both on (1) or off (0) */
   m.pS = g(); m.pC = g(); m.busS.connect(m.pS); m.busC.connect(m.pC); m.pS.connect(n.orbit.pan); m.pC.connect(n.orbit.pan);
@@ -367,7 +379,7 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
     set(m.pS.gain, o8 * ORBIT_PAN * Math.cos(p.th)); set(m.pC.gain, o8 * ORBIT_PAN * Math.sin(p.th)); set(m.o8.gain, o8);
   }
   set(n.panner.positionX, kind ? 0 : p.x); set(n.panner.positionZ, kind ? 0 : p.z);
-  set(n.rear.gain, kind ? 0 : rearGain(p.back));
+  set(n.rear.gain, kind ? 0 : rearGain(p.back)); set(n.back.gain, kind ? 0 : backGain(p.back));
   set(n.room.gain, 0.2 * Math.sqrt(distGain(p.d)));
   // the further a sound is, the more of what reaches you is its space
   const wet = passing(t) ? 0.8 : 1 - p.s + p.s * Math.sqrt(distGain(p.d));
@@ -522,8 +534,7 @@ function trajConnect(t, context, node, dest, when, d, loopLen, roomDest) {
   if (!passing(t)) { node.connect(dest); return null; }
   const r = Math.hypot(t.pos.x, t.pos.y);
   const g = { d: Math.max(CLOSE, r * FIELD), th: r < 0.05 ? 0 : Math.atan2(t.pos.x, t.pos.y), side: t.pos.y < 0 ? -1 : 1 };
-  const shelf = hz => { const f = context.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = hz; return f; };
-  const fade = context.createGain(), m = toPoint(context, HRTF_GAIN), rear = shelf(3000), p = binaural(context);
+  const fade = context.createGain(), m = toPoint(context, HRTF_GAIN), tb = toneBands(context), rear = tb.hi, p = binaural(context);
   const room = context.createGain();
   room.gain.value = 0.2 * Math.sqrt(distGain(g.d));
   const each = loopLen || d, times = loopLen ? Math.min(600, Math.ceil(1800 / each)) : 1;
@@ -537,18 +548,19 @@ function trajConnect(t, context, node, dest, when, d, loopLen, roomDest) {
     p.positionY.setValueCurveAtTime(line(pts, q => q.y), a, len);
     p.positionZ.setValueCurveAtTime(line(pts, q => q.z), a, len);
     rear.gain.setValueCurveAtTime(line(pts, q => rearGain(q.back)), a, len);
+    tb.lo.gain.setValueCurveAtTime(line(pts, q => backGain(q.back)), a, len);
     if (last && Math.hypot(last.x - pts[0].x, last.y - pts[0].y, last.z - pts[0].z) > 0.5) {
       fade.gain.setValueAtTime(1, a - edge); fade.gain.linearRampToValueAtTime(0, a - 0.005);
       fade.gain.setValueAtTime(0, a); fade.gain.linearRampToValueAtTime(1, a + edge / 4);
     }
     last = pts[N - 1];
   }
-  node.connect(fade); fade.connect(m); m.connect(rear); rear.connect(p); p.connect(dest);
-  rear.connect(room); room.connect(roomDest);
+  node.connect(fade); fade.connect(m); m.connect(rear); tb.lo.connect(p); p.connect(dest);
+  tb.lo.connect(room); room.connect(roomDest);
   p.pass = { when, each, list };
   // once the play is over, all of this is unplugged: left connected it would go on working, silent, for good,
   // and a sound passing by every few seconds would pile up a new set at each play until the browser drops sounds
-  p.drop = () => [node, fade, m, rear, p, room].forEach(x => { try { x.disconnect(); } catch (e) {} });
+  p.drop = () => [node, fade, m, rear, tb.lo, p, room].forEach(x => { try { x.disconnect(); } catch (e) {} });
   return p;
 }
 function playOne(t, context, dest, when, sources) {
