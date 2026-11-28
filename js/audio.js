@@ -132,27 +132,49 @@ function impulse(context, type = 'cathedral') {
   if (sp.echoes) sp.echoes.forEach(e => back(...e));
   irCache.set(key, b); return b;
 }
-function setReverbType(t, n = t.nodes, context = ctx) {
-  // a new convolver for the new space, then the old one is unplugged
-  const conv = context.createConvolver(); conv.normalize = false; conv.buffer = impulse(context, t.revType);
-  n.revSend.connect(conv); conv.connect(n.tail);
-  const old = n.conv; n.conv = conv;
-  if (old) { try { n.revSend.disconnect(old); } catch (e) {} setTimeout(() => { try { old.disconnect(); } catch (e) {} }, 300); }
+/* The spaces are shared. A space is the costliest thing a sound can carry: a long cathedral costs the audio thread
+   about five times what placing the sound does, and with one for each sound a composition of twenty filled the whole
+   thread, so that the browser began to drop sounds. Now each kind of place rings once, for all the sounds sent into it
+   (per output: the playback and an export each have their own). A sound's amount of space is how much of it it sends. */
+function spaceBus(dest, type) {
+  const all = dest.spaces || (dest.spaces = new Map());
+  if (all.has(type)) return all.get(type);
+  const context = dest.context, b = { in: context.createGain() };
+  b.ring = () => {
+    b.conv = context.createConvolver(); b.conv.normalize = false; b.conv.buffer = impulse(context, type);
+    b.tail = context.createGain(); b.in.connect(b.conv); b.conv.connect(b.tail); b.tail.connect(dest);
+  };
+  b.ring(); all.set(type, b); return b;
+}
+// and the first reflections around a placed sound, too short to be a room, are one line for all of them
+function roomBus(dest) {
+  if (dest.room) return dest.room;
+  const context = dest.context, r = context.createGain(), conv = context.createConvolver();
+  conv.normalize = false; conv.buffer = firstReflections(context); r.connect(conv); conv.connect(dest);
+  return dest.room = r;
+}
+function setReverbType(t, n = t.nodes) {
+  // what was sent to the old place rings out there; from now on it goes to the new one
+  const bus = spaceBus(n.dest, t.revType in SPACES ? t.revType : 'cathedral');
+  if (n.space === bus) return;
+  if (n.space) try { n.revSend.disconnect(n.space.in); } catch (e) {}
+  n.revSend.connect(bus.in); n.space = bus;
 }
 /* Stopping by hand means silence: the space still ringing is cut short too.
    Only where the writer presses stop (the composition's button, or a sound's own): a sound that ends by itself
-   keeps its tail, which is the whole point of it. The old line is thrown away and a new, empty one takes its
-   place, so nothing of what was cut comes back at the next play. `silent`: nothing can be heard at this moment
-   (the whole mix has already faded), so the old line goes at once; otherwise it fades for an instant. */
-function cutTails(t, silent) {
-  const n = t.nodes; if (!n || !n.tail) return;
-  const old = { tail: n.tail, conv: n.conv };
-  try { n.revSend.disconnect(n.conv); } catch (e) {}
-  const drop = () => { try { old.tail.disconnect(); old.conv.disconnect(); } catch (e) {} };
-  if (silent) drop(); else { old.tail.gain.setTargetAtTime(0, ctx.currentTime, 0.012); setTimeout(drop, 150); }
-  n.tail = ctx.createGain(); n.tail.connect(n.out);
-  n.conv = null; setReverbType(t);
-  applyFx(t, n, ctx, true);
+   keeps its tail, which is the whole point of it. Each place's old line is thrown away and a new, empty one takes its
+   place, so nothing of what was cut comes back at the next play. Only one sound plays when its own stop is pressed
+   (the composition is not playing then), so what is cut is only its own. `silent`: nothing can be heard at this
+   moment (the whole mix has already faded), so the old line goes at once; otherwise it fades for an instant. */
+function cutTails(silent, dest = master) {
+  if (!dest.spaces) return;
+  dest.spaces.forEach(b => {
+    const old = { conv: b.conv, tail: b.tail };
+    try { b.in.disconnect(old.conv); } catch (e) {}
+    const drop = () => { try { old.tail.disconnect(); old.conv.disconnect(); } catch (e) {} };
+    if (silent) drop(); else { old.tail.gain.setTargetAtTime(0, ctx.currentTime, 0.012); setTimeout(drop, 150); }
+    b.ring();
+  });
 }
 /* ---------- where a sound is ----------
    A sound is placed around the listener's head: to the left or right, ahead or behind, near or far, above or below.
@@ -229,14 +251,15 @@ const toPoint = (context, level) => { const g = context.createGain(); g.channelC
 function buildChain(t, context, dest) {
   const n = {};
   n.gain = context.createGain(); n.gain.gain.value = effectiveGain(t);
+  // where a sound passing by sends its first reflections: past the head of the chain, so it carries the volume itself
+  n.passRoom = context.createGain(); n.passRoom.gain.value = effectiveGain(t); n.passRoom.connect(roomBus(dest)); n.gain.passRoom = n.passRoom;
   n.lp = context.createBiquadFilter(); n.lp.type = 'lowpass'; n.lp.Q.value = 0.5;
   n.trem = context.createGain();
   n.dry = context.createGain();
   n.revSend = context.createGain();
-  n.out = context.createGain();
-  // what rings on after the sound (its space) leaves through one gate, so it can be cut short.
-  // It is not placed: a space is all around, and that is what makes the placed sound seem to be out there in it
-  n.tail = context.createGain(); n.tail.connect(n.out);
+  n.out = context.createGain(); n.dest = dest;
+  // what rings on after the sound (its space) is not placed: a space is all around, and that is what makes the
+  // placed sound seem to be out there in it
   n.gain.connect(n.lp); n.lp.connect(n.trem);
   n.trem.connect(n.dry);
   // the sound itself goes two ways, mixed by where it is: as it is (all around you), and as a point in a place
@@ -247,9 +270,8 @@ function buildChain(t, context, dest) {
   n.rear = context.createBiquadFilter(); n.rear.type = 'highshelf'; n.rear.frequency.value = 3000;
   n.panner = binaural(context);
   n.point.connect(n.air); n.air.connect(n.elev); n.elev.connect(n.rear); n.rear.connect(n.panner); n.panner.connect(n.out);
-  n.room = context.createGain(); n.roomConv = context.createConvolver(); n.roomConv.normalize = false; n.roomConv.buffer = firstReflections(context);
-  n.rear.connect(n.room); n.room.connect(n.roomConv); n.roomConv.connect(n.out);
-  n.trem.connect(n.revSend); setReverbType(t, n, context);
+  n.room = context.createGain(); n.rear.connect(n.room); n.room.connect(roomBus(dest));
+  n.trem.connect(n.revSend); setReverbType(t, n);
   n.out.connect(dest);
   // a slow oscillator for "Rise and fall" (volume)
   n.tremLfo = context.createOscillator(); n.tremLfo.frequency.value = 0.11; n.tremDepth = context.createGain();
@@ -338,12 +360,13 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
 }
 function disposeChain(n) {
   try { n.tremLfo.stop(); if (n.mv) { n.mv.sin.stop(); n.mv.cos.stop(); } if (n.sway) n.sway.forEach(x => x.o.stop()); } catch (e) {}
-  try { n.out.disconnect(); } catch (e) {}
+  [n.out, n.revSend, n.room, n.passRoom].forEach(x => { try { x.disconnect(); } catch (e) {} });
 }
 function refreshGains() {
   if (!cur) return;
   cur.tracks.forEach(t => {
     t.nodes.gain.gain.setTargetAtTime(effectiveGain(t), ctx.currentTime, 0.05);
+    t.nodes.passRoom.gain.setTargetAtTime(effectiveGain(t), ctx.currentTime, 0.05);
     if (t.el) t.el.classList.toggle('off', effectiveGain(t) === 0);
   });
   updateWhyOff(); updateLive();
@@ -459,13 +482,13 @@ function crossAt(g, c, u) {
    listened to on its own repeats without end: a crossing is laid out for each of its repeats, for half an hour, and
    where one ends on one side and the next begins on the other the sound dips for a moment, so the way back is not
    heard as a movement. What was laid out is kept on the node (`pass`), for the grid to draw where the sound is. */
-function trajConnect(t, context, node, dest, when, d, loopLen) {
+function trajConnect(t, context, node, dest, when, d, loopLen, roomDest) {
   if (!passing(t)) { node.connect(dest); return null; }
   const r = Math.hypot(t.pos.x, t.pos.y);
   const g = { d: Math.max(CLOSE, r * FIELD), th: r < 0.05 ? 0 : Math.atan2(t.pos.x, t.pos.y), side: t.pos.y < 0 ? -1 : 1, h: t.height || 0 };
   const shelf = hz => { const f = context.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = hz; return f; };
   const fade = context.createGain(), m = toPoint(context, HRTF_GAIN), lift = shelf(7000), rear = shelf(3000), p = binaural(context);
-  const room = context.createGain(), conv = context.createConvolver(); conv.normalize = false; conv.buffer = firstReflections(context);
+  const room = context.createGain();
   room.gain.value = 0.2 * Math.sqrt(distGain(g.d));
   const each = loopLen || d, times = loopLen ? Math.min(600, Math.ceil(1800 / each)) : 1;
   const N = 65, edge = Math.min(EDGE, each / 8), line = (pts, f) => Float32Array.from(pts, f), list = [];
@@ -486,8 +509,11 @@ function trajConnect(t, context, node, dest, when, d, loopLen) {
     last = pts[N - 1];
   }
   node.connect(fade); fade.connect(m); m.connect(lift); lift.connect(rear); rear.connect(p); p.connect(dest);
-  rear.connect(room); room.connect(conv); conv.connect(dest);
+  rear.connect(room); room.connect(roomDest);
   p.pass = { when, each, list };
+  // once the play is over, all of this is unplugged: left connected it would go on working, silent, for good,
+  // and a sound passing by every few seconds would pile up a new set at each play until the browser drops sounds
+  p.drop = () => [node, fade, m, lift, rear, p, room].forEach(x => { try { x.disconnect(); } catch (e) {} });
   return p;
 }
 function playOne(t, context, dest, when, sources) {
@@ -509,9 +535,15 @@ function playOne(t, context, dest, when, sources) {
     env.gain.setValueCurveAtTime(scaled(CIN, level), when, F);
     env.gain.setValueCurveAtTime(scaled(COUT, level), when + d - F, F);
   } else env.gain.value = level;
-  src.connect(env); const tp = trajConnect(t, context, env, dest, when, d, 0);
+  src.connect(env); const tp = trajConnect(t, context, env, dest, when, d, 0, dest.passRoom);
   src.start(when);
-  if (sources) { sources.add(src); src.onended = () => { sources.delete(src); try { env.disconnect(); } catch (e) {} }; noteHit(t, when, d, 0); if (tp) t.hits[t.hits.length - 1].pass = tp.pass; }
+  // when it ends, what was built for this play is unplugged; the first reflections (70 ms) are let ring out first
+  src.onended = () => {
+    if (sources) sources.delete(src);
+    try { env.disconnect(); } catch (e) {}
+    if (tp) { if (context === ctx) setTimeout(tp.drop, 200); else tp.drop(); }
+  };
+  if (sources) { sources.add(src); noteHit(t, when, d, 0); if (tp) t.hits[t.hits.length - 1].pass = tp.pass; }
   return d;
 }
 const avgGap = t => t.per / Math.max(1, t.count);
@@ -587,7 +619,8 @@ function stop() {
   master.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
   setTimeout(() => {
     if (token !== stopToken) return;
-    if (c) c.tracks.forEach(t => { stopSources(t); t.st = null; cutTails(t, true); });
+    if (c) c.tracks.forEach(t => { stopSources(t); t.st = null; });
+    cutTails(true);
     master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.setValueAtTime(c ? c.volume : 0.8, ctx.currentTime);
   }, 450);
@@ -697,9 +730,9 @@ function stopTrackTest(t) {
   if (!t.pv) return;
   const p = t.pv; t.pv = null;
   try { p.src.stop(); } catch (e) {}
-  setTimeout(() => { try { p.g.disconnect(); } catch (e) {} }, 100);
+  setTimeout(() => { try { p.g.disconnect(); p.gr.disconnect(); } catch (e) {} if (p.tp) p.tp.drop(); }, 100);
   // its space stops with it, unless the composition is playing and the same lines carry its sound there
-  if (!playing) cutTails(t);
+  if (!playing) cutTails();
   setTestBtn(t);
   updateProg(t, ctx.currentTime);
 }
@@ -716,9 +749,11 @@ function trackTest(t) {
   // The preview repeats until you stop it. While you are adjusting volume, position or an effect,
   // the sound has to still be there — otherwise every change means pressing play again.
   src.loop = true;
-  const tp = seam ? (src.connect(g), null) : trajConnect(t, ctx, src, g, when, buf.duration, buf.duration);
+  // its first reflections, at the volume of the preview (which plays past the head of the chain, so even when muted)
+  const gr = ctx.createGain(); gr.gain.value = t.volume; gr.connect(roomBus(t.nodes.dest));
+  const tp = seam ? (src.connect(g), null) : trajConnect(t, ctx, src, g, when, buf.duration, buf.duration, gr);
   src.start(when);
-  t.pv = { src, g, start: when, dur: Infinity, loop: buf.duration, pass: tp && tp.pass };
+  t.pv = { src, g, gr, tp, start: when, dur: Infinity, loop: buf.duration, pass: tp && tp.pass };
   src.onended = () => { if (tp && tp.osc) try { tp.osc.stop(); } catch (e) {} if (t.pv && t.pv.src === src) stopTrackTest(t); };
   setTestBtn(t);
   if (!progRAF) progRAF = requestAnimationFrame(progLoop);
@@ -741,6 +776,16 @@ function encodeWav(ab) {
   }
   return new Blob([v], { type: 'audio/wav' });
 }
+/* Renders sounds into an offline context the way they are played: each repeat is laid out a few seconds before it is
+   heard, not all of them at the start, so what one play builds is gone again before the next ones pile up. */
+function renderOffline(off, tracks, dest, secs) {
+  const STEP = 2;
+  const all = tracks.filter(t => t.buffer).map(t => ({ t, ch: buildChain(t, off, dest), st: { next: firstTime(t, 0), sources: null } }));
+  const feed = until => all.forEach(x => pump(x.t, x.st, off, x.ch.gain, Math.min(until, secs), false));
+  feed(STEP * 2);
+  for (let k = 1; k * STEP < secs; k++) off.suspend(k * STEP).then(() => { feed((k + 2) * STEP); off.resume(); });
+  return off.startRendering();
+}
 async function exportMix() {
   if (!cur || !cur.tracks.some(t => t.buffer)) { toast('Add a sound first', { kind: 'info' }); return; }
   const c = cur, title = $('title').value.trim() || 'Untitled';
@@ -756,12 +801,7 @@ async function exportMix() {
       m.gain.setValueAtTime(0, 0); m.gain.linearRampToValueAtTime(vol, f);
       m.gain.setValueAtTime(vol, secs - f); m.gain.linearRampToValueAtTime(0, secs);
     } else m.gain.value = vol;
-    c.tracks.forEach(t => {
-      if (!t.buffer) return;
-      const ch = buildChain(t, off, m);
-      pump(t, { next: firstTime(t, 0), sources: null }, off, ch.gain, secs, false);
-    });
-    const rendered = await off.startRendering();
+    const rendered = await renderOffline(off, c.tracks, m, secs);
     const p = await freeName(DIR.exports, slug(title), '.wav');
     await writeFile(p, encodeWav(rendered));
     const where = `Saved in your folder: exports › ${p.split('/').pop()}`;

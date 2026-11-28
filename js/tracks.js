@@ -333,7 +333,7 @@ function renderTrack(t) {
   };
   q('.vol').oninput = e => {
     t.volume = e.target.value / 100; e.target.setAttribute('aria-valuetext', e.target.value + '%'); q('.vpct').textContent = e.target.value + '%';
-    if (t.pv) t.pv.g.gain.setTargetAtTime(t.volume, ctx.currentTime, 0.05);
+    if (t.pv) [t.pv.g, t.pv.gr].forEach(x => x.gain.setTargetAtTime(t.volume, ctx.currentTime, 0.05));
     refreshGains(); markDirty();
   };
   // choosing a place means wanting to hear it: an effect that was off comes on, at its middle amount
