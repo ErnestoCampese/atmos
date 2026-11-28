@@ -78,7 +78,7 @@ const fxValue = (k, v) => k === 'muffled' && v ? `${v} · ${THROUGH.find(([a]) =
 const FX_ABOUT = {
   reverb: ['What the place around the sound gives back of it.', [
     ['Amount', 'How much of the place you hear.'],
-    ['As in', 'Which place. A small room rings short, a cathedral long.'],
+    ['Length', 'How long it rings: from a small room (a third of a second) to a great nave (eight seconds).'],
     ['Direct', 'How much of the sound itself you still hear beside its echo.'],
     ['Wait', 'The silence before the place answers. Longer makes it feel bigger.'],
     ['Brightness', 'A bright place, like stone, or a dull one, like wood and cloth.']]],
@@ -99,7 +99,7 @@ const FX_ABOUT = {
 };
 // the sliders that shape an effect: [saved key, name]. "How it moves" shows only those of the way it moves
 const FX_SUBS = {
-  reverb: [['reverbDirect', 'Direct'], ['reverbWait', 'Wait'], ['reverbBright', 'Brightness']],
+  reverb: [['reverbLength', 'Length'], ['reverbDirect', 'Direct'], ['reverbWait', 'Wait'], ['reverbBright', 'Brightness']],
   underwater: [['underwaterSway', 'Sway']],
   waves: [['wavesSpeed', 'Speed']],
   movement: [['moveFar', 'How far'], ['moveSpeed', 'Speed'], ['passWay', 'Of the way']]
@@ -238,8 +238,6 @@ function renderTrack(t) {
       </select>
     </div>
     ${varyOpts}`;
-  const revKind = `<select class="kind revtype" aria-label="Which place">${Object.entries(SPACE_GROUPS).map(([g, name]) =>
-    `<optgroup label="${name}">${Object.entries(SPACES).filter(([, o]) => o.group === g).map(([v, o]) => `<option value="${v}" ${t.revType === v ? 'selected' : ''}>${o.label}</option>`).join('')}</optgroup>`).join('')}</select>`;
   /* a line of the table: the name, the control right beside it, then what it does. Most effects are an amount in
      words; how it moves is a choice among sentences */
   const fxRow = ([k, label]) => {
@@ -253,7 +251,7 @@ function renderTrack(t) {
     } else {
       ctl = `<span class="fx-main"><input type="range" class="fx-amt" data-k="${k}" min="0" max="100" value="${v}" aria-labelledby="${by}" aria-valuetext="${fxValue(k, v)}"><span class="val fx-val" aria-hidden="true">${fxValue(k, v)}</span></span>`;
     }
-    const subs = (k === 'reverb' ? `<span class="fx-sub fx-in"><span class="fx-sub-n">As in</span>${revKind}</span>` : '') + subsOf(t, k).map(([s, n]) => { const sv = subGet(t, s);
+    const subs = subsOf(t, k).map(([s, n]) => { const sv = subGet(t, s);
       return `<label class="fx-sub"><span class="fx-sub-n">${n}</span><input type="range" class="fx-subr" data-s="${s}" min="0" max="100" value="${sv}" aria-label="${label}: ${n}" aria-valuetext="${sv}"><span class="val" aria-hidden="true">${sv}</span></label>`; }).join('');
     return `
             <div class="fx-row${on ? ' is-on' : ''}" data-fx="${k}">
@@ -357,11 +355,6 @@ function renderTrack(t) {
     t.volume = volGain(e.target.value / 100); e.target.setAttribute('aria-valuetext', e.target.value + '%'); q('.vpct').textContent = e.target.value + '%';
     if (t.pv) [t.pv.g, t.pv.gr].forEach(x => x.gain.setTargetAtTime(t.volume, ctx.currentTime, 0.05));
     refreshGains(); markDirty();
-  };
-  // choosing a place means wanting to hear it: an effect that was off comes on, at its middle amount
-  q('.revtype').onchange = e => {
-    t.revType = e.target.value; setReverbType(t); markDirty();
-    if (!t.fx.reverb) { t.fx.reverb = 50; applyFx(t); replaceEl(t); t.el.querySelector('.revtype').focus(); }
   };
   /* how it moves: one choice sets the two amounts behind it. The sound starts again, on its own or in the
      composition, so the new way of moving is heard at once and nothing still playing keeps the old one. Its sliders
@@ -851,9 +844,20 @@ const tipBox = document.createElement('div');
 tipBox.className = 'tipbox'; tipBox.id = 'tipbox'; tipBox.setAttribute('role', 'tooltip'); tipBox.hidden = true;
 document.body.appendChild(tipBox);
 let tipFor = null, tipTimer = 0;
+/* the note of the load: what it is, its three levels, what weighs most, and where it stands now */
+const LOAD_ABOUT = ['How hard the browser works to play this composition. 100% is all the time it has.', [
+  ['Calm', 'Under 60%. Every sound plays as it should.'],
+  ['Heavy', '60 to 85%. Near the limit: a busy moment on the computer can make a sound skip.'],
+  ['Too much', 'Over 85%. Sounds start to break up or drop out.']],
+  'What weighs most: long spaces, sounds that pass by, and many sounds placed around you. It is measured by playing the composition silently for a moment after each change.'];
 function tipHtml(btn) {
+  if (btn.dataset.tip === 'load') {
+    const [lead, lines, after] = LOAD_ABOUT, lv = loadLevel(loadNow);
+    return `<p class="tip-lead">${esc(lead)}</p><dl>${lines.map(([n, d]) => `<dt>${esc(n)}</dt><dd>${esc(d)}</dd>`).join('')}</dl><p class="tip-more">${esc(after)}</p>`
+      + `<p class="tip-now">${loadNow == null ? 'Not measured yet.' : `Now ${Math.round(loadNow * 100)}%: ${LOAD_WORD[lv]}.`}</p>`;
+  }
   const k = btn.dataset.tip, [lead, lines] = FX_ABOUT[k], t = cur && cur.tracks.find(x => x.el === btn.closest('.track'));
-  const now = !t ? '' : k === 'reverb' ? `${(SPACES[t.revType] || SPACES.cathedral).label.replace(/^./, c => c.toUpperCase())}. ${(SPACES[t.revType] || SPACES.cathedral).say}.`
+  const now = !t ? '' : k === 'reverb' ? `Now it rings for about ${(r => r < 1 ? r.toFixed(1) : Math.round(r))(lenSec(lenStep(t.fx.reverbLength)))} seconds.`
     : k === 'movement' ? moveSay(t) + '.' : '';
   return `<p class="tip-lead">${esc(lead)}</p>${lines.length ? `<dl>${lines.map(([n, d]) => `<dt>${esc(n)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>` : ''}${now ? `<p class="tip-now">${esc(now)}</p>` : ''}`;
 }
@@ -877,10 +881,10 @@ function hideTip() {
   clearTimeout(tipTimer); if (!tipFor) return;
   tipFor.removeAttribute('aria-describedby'); tipFor = null; tipBox.classList.remove('on'); tipBox.hidden = true;
 }
-document.addEventListener('pointerover', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (!b || b === tipFor) return; clearTimeout(tipTimer); tipTimer = setTimeout(() => showTip(b), 250); });
-document.addEventListener('pointerout', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (!b || b.contains(e.relatedTarget)) return; clearTimeout(tipTimer); if (document.activeElement !== b) hideTip(); });
-document.addEventListener('focusin', e => { if (e.target.classList && e.target.classList.contains('tip-btn') && e.target.matches(':focus-visible')) showTip(e.target); });
+document.addEventListener('pointerover', e => { const b = e.target.closest && e.target.closest('[data-tip]'); if (!b || b === tipFor) return; clearTimeout(tipTimer); tipTimer = setTimeout(() => showTip(b), 250); });
+document.addEventListener('pointerout', e => { const b = e.target.closest && e.target.closest('[data-tip]'); if (!b || b.contains(e.relatedTarget)) return; clearTimeout(tipTimer); if (document.activeElement !== b) hideTip(); });
+document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('[data-tip]:focus-visible')) showTip(e.target); });
 document.addEventListener('focusout', e => { if (e.target === tipFor) hideTip(); });
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (b) { if (tipFor !== b) showTip(b); } else hideTip(); });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-tip]'); if (b) { if (tipFor !== b) showTip(b); } else hideTip(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipFor) { hideTip(); e.stopPropagation(); } }, true);
 addEventListener('scroll', placeTip, true); addEventListener('resize', placeTip);

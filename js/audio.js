@@ -56,7 +56,7 @@ const FILTERS = [
    old files, unused); the rest shape them, and their defaults are what the effect did before it could be shaped,
    so a file without them sounds as it always did. */
 const FX_DEFAULTS = { reverb: 0, echo: 0, muffled: 0, thin: 0, waves: 0, movement: 0, trajectory: 0,
-  reverbDirect: 100, reverbWait: 0, reverbBright: 100, underwater: 0, underwaterSway: 50, wavesSpeed: 50, moveSpeed: 50, passWay: 100 };
+  reverbLength: 50, reverbDirect: 100, reverbWait: 0, reverbBright: 100, underwater: 0, underwaterSway: 50, wavesSpeed: 50, moveSpeed: 50, passWay: 100 };
 const FX_MAIN = ['reverb', 'muffled', 'underwater', 'waves', 'movement', 'trajectory'];
 /* Spaces: what a place gives back of a sound. Each is drawn as the answer of that place to one clap (an "impulse
    response"), made of up to four things:
@@ -89,8 +89,15 @@ const SPACES = {
   mountains: { group: 'out',   label: 'the mountains', say: 'A silence, then three or four far echoes, each one fainter: a shout from the peaks, a high valley',   rt: 3.6, pre: 0.250, dark: 0.60, er: 0, tail: 0.15, echoes: [[0.95, 0.5, -0.7, 5], [1.75, 0.32, 0.8, 8], [2.7, 0.19, -0.3, 12], [3.4, 0.11, 0.5, 15]] }
 };
 const irCache = new Map();
+/* The space is shaped by hand (the places to choose from are gone): a plain tail as long as "Length" says, with a few
+   walls in it, its tone and its wait set on the sound's own send. Lengths go in steps of 5, from 0.3 to 8 seconds, so
+   sounds with the same length ring in the same place and the audio thread carries one space for each length in use. */
+const lenStep = v => Math.round((v ?? 50) / 5) * 5;
+const lenSec = v => 0.3 * Math.pow(8 / 0.3, v / 100);
+const lenOf = sec => Math.max(0, Math.min(100, 100 * Math.log(sec / 0.3) / Math.log(8 / 0.3)));
 function impulse(context, type = 'cathedral') {
-  const sp = SPACES[type] || SPACES.cathedral, sr = context.sampleRate, key = sr + type;
+  const L = /^len(\d+)$/.exec(type);
+  const sp = L ? { rt: lenSec(+L[1]), pre: 0.004, dark: 0.4, er: 6 } : SPACES[type] || SPACES.cathedral, sr = context.sampleRate, key = sr + type;
   if (irCache.has(key)) return irCache.get(key);
   const pre = Math.round(sp.pre * sr), far = sp.echoes ? sp.echoes[sp.echoes.length - 1][0] + 0.4 : 0;
   const tailLen = Math.round(sp.rt * 1.05 * sr), len = pre + Math.max(tailLen, Math.round(far * sr));
@@ -160,7 +167,7 @@ function roomBus(dest) {
 }
 function setReverbType(t, n = t.nodes) {
   // what was sent to the old place rings out there; from now on it goes to the new one
-  const bus = spaceBus(n.dest, t.revType in SPACES ? t.revType : 'cathedral');
+  const bus = spaceBus(n.dest, 'len' + lenStep(t.fx.reverbLength));
   if (n.space === bus) return;
   if (n.space) try { n.revTone.disconnect(n.space.in); } catch (e) {}
   n.revTone.connect(bus.in); n.space = bus;
@@ -371,6 +378,7 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
     set(n.sway[0].g.gain, 260 * sw); set(n.sway[1].g.gain, 120 * sw);
   }
   set(n.revSend.gain, f('reverb') * 1.6 * wet);
+  setReverbType(t, n);
   // how much of the sound itself stays beside its space (100: as much as the amount of space leaves), how long the
   // place waits before it answers (up to a quarter of a second), and how bright it answers (from 800 Hz up)
   set(n.dry.gain, (1 - f('reverb') * 0.65) * (t.fx.reverbDirect ?? 100) / 100);
@@ -807,7 +815,36 @@ function renderOffline(off, tracks, dest, secs) {
   const feed = until => all.forEach(x => pump(x.t, x.st, off, x.ch.gain, Math.min(until, secs), false));
   feed(STEP * 2);
   for (let k = 1; k * STEP < secs; k++) off.suspend(k * STEP).then(() => { feed((k + 2) * STEP); off.resume(); });
+  renderOffline.started = performance.now();
   return off.startRendering();
+}
+/* ---------- how hard the browser works ----------
+   The browser does not say how busy its audio is, so it is measured: a moment after each change the composition is
+   played silently, off the speakers, for a second and a half, and the time that took is set against the time it
+   lasts. 100% is all the time there is: past it, sounds break up or drop out. A little under it already leaves no
+   room for anything else the computer does. */
+const LOAD_SECS = 1.5, LOAD_HEAVY = 0.6, LOAD_OVER = 0.85;
+let loadTimer = 0, loadRun = 0, loadNow = null;
+const loadLevel = v => v == null ? '' : v >= LOAD_OVER ? 'over' : v >= LOAD_HEAVY ? 'heavy' : 'calm';
+const LOAD_WORD = { calm: 'calm', heavy: 'heavy', over: 'too much' };
+function queueLoad(delay = 1500) { clearTimeout(loadTimer); loadTimer = setTimeout(measureLoad, delay); }
+async function measureLoad() {
+  const c = cur, run = ++loadRun;
+  if (!c || !c.tracks.some(t => t.buffer)) { showLoad(null); return; }
+  try {
+    const sr = ctx.sampleRate, off = new OfflineAudioContext(2, Math.ceil(LOAD_SECS * sr), sr), m = off.createGain(); limitTo(off, m);
+    const done = renderOffline(off, c.tracks, m, LOAD_SECS), t0 = renderOffline.started;
+    await done;
+    if (run === loadRun && cur === c) showLoad((performance.now() - t0) / (LOAD_SECS * 1000));
+  } catch (e) { if (run === loadRun) showLoad(null); }
+}
+function showLoad(v) {
+  loadNow = v; const el = $('loadBtn'); if (!el) return;
+  const lv = loadLevel(v), pct = v == null ? null : Math.min(999, Math.round(v * 100)), lit = v == null ? 0 : Math.min(10, Math.ceil(v * 10));
+  el.dataset.level = lv;
+  el.querySelectorAll('.load-ticks i').forEach((x, i) => x.classList.toggle('on', i < lit));
+  $('loadVal').textContent = pct == null ? '–' : pct + '%';
+  el.setAttribute('aria-label', pct == null ? 'Audio load: not measured yet' : `Audio load: ${pct}%, ${LOAD_WORD[lv]}`);
 }
 async function exportMix() {
   if (!cur || !cur.tracks.some(t => t.buffer)) { toast('Add a sound first', { kind: 'info' }); return; }

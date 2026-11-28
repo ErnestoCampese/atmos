@@ -15,17 +15,26 @@ const defaults = (file, name) => ({ uid: uid(), file, name: name || niceName(fil
 // only images you chose yourself (a file in the folder, or a pasted link)
 const cleanImg = i => !i || typeof i !== 'object' || i.id ? null : typeof i.local === 'string' && i.local ? { local: i.local }
   : typeof i.url === 'string' && /^https?:\/\/\S+$/i.test(i.url) ? { url: i.url } : null;
-/* `old`: saved before the effects had sliders (no `fxVersion`). Two of them then meant something else: "How it moves"
+/* `ver`: the `fxVersion` the file was saved with. Before 2 (no `fxVersion`) the effects had no sliders. Two of them then meant something else: "How it moves"
    chose among three fixed ways (a little, widely, all around), now a sway as wide as its amount, 100 being all the way
    round; and "Behind a" past 85 was underwater, which is now an effect of its own. They are brought to the same sound. */
-const cleanFx = (f, old) => {
+/* Before 3 the space was a place chosen from a list (`reverbType`); it is now shaped by hand, and the place it was
+   becomes the same length, a wait as long as the place's own, and the place's darkness as less brightness. */
+const cleanFx = (f, ver, place) => {
   const o = Object.fromEntries(FILTER_KEYS.map(k => [k, Math.round(num((f || {})[k], FX_DEFAULTS[k], 0, 100))]));
-  if (old) {
+  if (ver < 2) {
     const m = o.movement; o.movement = !m ? 0 : m < 34 ? 24 : m < 67 ? 50 : 100;
     if (o.muffled >= 85) { o.underwater = 60; o.muffled = 0; }
   }
+  if (ver < 3) {
+    const sp = SPACES[place] || SPACES.cathedral;
+    o.reverbLength = Math.round(lenOf(sp.rt));
+    o.reverbWait = Math.min(100, o.reverbWait + Math.round(sp.pre / 0.25 * 100));
+    o.reverbBright = Math.min(o.reverbBright, Math.round(100 - Math.max(0, sp.dark - 0.4) * 100));
+  }
   return o;
 };
+const fxVer = j => num(j.fxVersion, 1, 1, 99);
 /* Where a sound is: x to the right and y ahead of the listener, each from -1 to 1 (the middle is "all around you"),
    and its height (-1 below, 0 level, 1 above). `pan` is still written, as the left-right part of it, for older copies
    of the app; a file that has only `pan` (every file before November 2026) is placed close by, ahead and as far to
@@ -34,7 +43,7 @@ const posOf = j => { const p = j.position;
   return p && typeof p === 'object' ? { pos: { x: num(p.x, 0, -1, 1), y: num(p.y, 0, -1, 1) }, height: Math.sign(num(p.height, 0, -1, 1)) }
     : (a => ({ pos: a ? { x: r2(0.25 * Math.sin(a)), y: r2(0.25 * Math.cos(a)) } : { x: 0, y: 0 }, height: 0 }))(num(j.pan, 0, -1, 1) * Math.PI / 2); };
 const toJson = t => ({ file: t.file, name: t.name, volume: g4(t.volume), pan: r2(t.pos.x), position: { x: r2(t.pos.x), y: r2(t.pos.y), height: t.height }, mode: t.mode, crossfade: t.crossfade, crossfadeSeconds: t.fade,
-  everySeconds: t.every, times: t.count, periodSeconds: t.per, varyPitch: t.varyPitch, varyVolume: t.varyVol, hitFade: t.hitFade, filters: { ...t.fx }, fxVersion: 2,
+  everySeconds: t.every, times: t.count, periodSeconds: t.per, varyPitch: t.varyPitch, varyVolume: t.varyVol, hitFade: t.hitFade, filters: { ...t.fx }, fxVersion: 3,
   reverbType: t.revType, echoType: t.echoType, trajectoryDirection: t.trajDir, trajectoryRandom: t.trajRand, seamlessLoop: t.seamless,
   image: t.img && (t.img.local ? { local: t.img.local } : { url: t.img.url }), muted: t.muted, solo: t.solo,
   ...(t.ownMix ? { ownMix: { filters: { ...t.ownMix.fx }, reverbType: t.ownMix.revType, echoType: t.ownMix.echoType } } : {}) });
@@ -44,11 +53,11 @@ const fromJson = j => Object.assign(defaults(String(j.file), typeof j.name === '
   crossfade: !!(j.crossfade ?? true), fade: num(j.crossfadeSeconds, 3, 0.5, 10), every: num(j.everySeconds, 10, 0.5, 3600),
   count: Math.round(num(j.times, 3, 1, 600)), per: Math.round(num(j.periodSeconds, 60, 1, 3596400)),
   varyPitch: !!j.varyPitch, varyVol: !!j.varyVolume, hitFade: num(j.hitFade, 0, 0, 5),
-  fx: cleanFx(j.filters, j.fxVersion !== 2), revType: pick(j.reverbType, SPACES, 'cathedral'), echoType: pick(j.echoType, ECHOES, 'valley'),
+  fx: cleanFx(j.filters, fxVer(j), j.reverbType), revType: pick(j.reverbType, SPACES, 'cathedral'), echoType: pick(j.echoType, ECHOES, 'valley'),
   trajDir: pick(j.trajectoryDirection, TRAJ, 'lr'), trajRand: !!j.trajectoryRandom, seamless: !!j.seamlessLoop,
   img: cleanImg(j.image), muted: !!j.muted, solo: !!j.solo,
   // from when a ready-made place could be chosen: the effects as set by hand before it. No longer used, but a file that carries it keeps it
-  ownMix: j.ownMix && typeof j.ownMix === 'object' ? { fx: cleanFx(j.ownMix.filters, j.fxVersion !== 2), revType: pick(j.ownMix.reverbType, SPACES, 'cathedral'), echoType: pick(j.ownMix.echoType, ECHOES, 'valley') } : null });
+  ownMix: j.ownMix && typeof j.ownMix === 'object' ? { fx: cleanFx(j.ownMix.filters, fxVer(j), j.ownMix.reverbType), revType: pick(j.ownMix.reverbType, SPACES, 'cathedral'), echoType: pick(j.ownMix.echoType, ECHOES, 'valley') } : null });
 const validTrack = j => !!j && typeof j === 'object' && typeof j.file === 'string' && !!j.file;
 
 function enterEditor() {
@@ -133,7 +142,7 @@ async function prepareComp(op) {
   if (from === 'boot') bootSay.end();
   await loadline.done();
   if (opening !== op) return;
-  setReady(n, n);
+  setReady(n, n); showLoad(null); queueLoad(600);
   const focusWasThere = !document.activeElement || document.activeElement === document.body || ($(from) && $(from).contains(document.activeElement));
   opening = null; releaseScreen(op);
   cascadeRows(tracks);
@@ -269,7 +278,7 @@ let autoT = null, changeN = 0, saving = null, saveFail = null, agoT = null, slow
 let knowsAutoSave = (() => { try { return !!localStorage.getItem('atmos-autosave-told'); } catch (e) { return true; } })();
 function markDirty() {
   if (!cur) return;
-  cur.dirty = true; changeN++; updateSaveUI();
+  cur.dirty = true; changeN++; updateSaveUI(); queueLoad();
   clearTimeout(autoT); autoT = setTimeout(() => saveComp(false), 900);
   // said once, the first time someone changes a composition, and never again
   if (!knowsAutoSave && cur.file) {

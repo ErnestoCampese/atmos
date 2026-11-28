@@ -494,6 +494,20 @@ p.count{margin-top:auto;padding-block:var(--s2);color:var(--mute);font-size:13px
 .master{display:flex;align-items:center;gap:var(--s3);color:var(--ink2);font-size:13px;white-space:nowrap}
 .master input{width:200px}
 .master .val{min-width:40px;color:var(--ink);font-variant-numeric:tabular-nums}
+/* how hard the browser works: "Load", ten ticks and its figure, like the volume beside it. The ticks fill in ink
+   while it is calm, warm to a pale ember when it is heavy, and turn ember when it is too much. Never gold: gold is
+   what sounds. The whole of it opens its note */
+.load{display:inline-flex;align-items:center;gap:var(--s2);height:32px;padding:0 var(--s2);margin:0 calc(var(--s2) * -1);border:0;border-radius:var(--r-ctl);
+  background:transparent;color:var(--ink2);font-size:13px;white-space:nowrap;transition:background var(--t-state)}
+.load:hover,.load[aria-describedby]{background:var(--hover-strong)}
+.load-ticks{display:inline-flex;align-items:center;gap:var(--s1);height:12px}
+.load-ticks i{width:3px;height:12px;border-radius:1px;background:var(--line);transition:background var(--t-panel) var(--ease)}
+.load-ticks i.on{background:var(--ink2)}
+.load[data-level="heavy"] .load-ticks i.on{background:var(--ember-ink)}
+.load[data-level="over"] .load-ticks i.on{background:var(--ember)}
+.load .val{min-width:36px;color:var(--ink);font-variant-numeric:tabular-nums}
+.load[data-level="heavy"] .val{color:var(--ember-ink)}
+.load[data-level="over"] .val{color:var(--ember-ink);font-weight:600}
 .tbar-end{display:flex;align-items:center;gap:var(--s3);margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 
 /* ---------- is my work safe? ----------
@@ -860,17 +874,15 @@ input[type=range]:disabled{cursor:not-allowed;--fill:var(--mute);--rail:var(--ru
 /* how it moves is a menu as wide as the sliders */
 .fx-row>select{width:100%}
 /* what shapes an effect, in the room after it: each a short slider between its name and its figure */
-/* the same measures on every line, so the sliders stand in columns down the table; a place to choose takes a line of its own */
+/* the same measures on every line, so the sliders stand in columns down the table; the space's four stand two by two */
 .fx-subs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);min-width:0}
-.fx-in{flex-basis:100%}
+.fx-row[data-fx="reverb"] .fx-subs{display:grid;grid-template-columns:repeat(2,max-content)}
 .fx-sub{display:inline-flex;align-items:center;gap:var(--s2);font-size:12px;color:var(--mute-lit)}
 .fx-sub-n{flex:none;width:60px}
-.fx-in .fx-sub-n{width:auto}
 .fx-sub input[type=range]{width:80px}
 .fx-sub .val{width:24px;font-size:12px;font-weight:500;color:var(--ink2)}
 .fx-row.is-on .fx-sub{color:var(--ink2)}
 .fx-row.is-on .fx-sub .val{color:var(--ink)}
-.fx-in select.kind{margin-inline:0}
 /* the note an ⓘ opens: printed stock with a hairline frame, a short sentence and a line for each slider */
 .tipbox{position:fixed;z-index:70;width:max-content;max-width:min(340px,calc(100vw - 32px));padding:var(--s3) var(--s4);
   background:var(--card) var(--grain);border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:0 18px 40px -16px var(--shadow);
@@ -882,6 +894,7 @@ input[type=range]:disabled{cursor:not-allowed;--fill:var(--mute);--rail:var(--ru
 .tipbox dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s1) var(--s3);margin:var(--s2) 0 0}
 .tipbox dt{font-weight:600;color:var(--ink);white-space:nowrap}
 .tipbox dd{margin:0;text-wrap:pretty}
+.tip-more{margin-top:var(--s2);text-wrap:pretty}
 .tip-now{margin-top:var(--s2);padding-top:var(--s2);border-top:1px dashed var(--rule);color:var(--mute-lit);text-wrap:pretty}
 @media (prefers-reduced-motion:reduce){.tipbox{transition:none;transform:none}}
 /* the choice that belongs to an effect ends its sentence */
@@ -1229,3 +1242,7 @@ input[type=range].imm-vol::-webkit-slider-thumb{box-shadow:0 0 12px rgba(0,0,0,.
   .imm-play.playing{animation:none}
   .imm-blur,.imm-bg,.imm canvas,.imm-stars{translate:none!important}
 }
+
+/* the load on half a screen and less: only its ticks stay (the word and the figure are in its note and its name), and the
+   volume gives up room first, so the play bar keeps one line */
+@media (max-width:959px){.load-n,.load .val{display:none}.master{flex-basis:120px}}

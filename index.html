@@ -158,6 +158,12 @@
           <input type="range" id="master" min="0" max="100" value="80">
           <span class="val" id="masterVal">80%</span>
         </label>
+        <!-- how hard the browser works to play it: ten ticks that fill and warm as it grows; its note says what it means -->
+        <button type="button" class="load" id="loadBtn" data-tip="load" data-level="" aria-label="Audio load: not measured yet">
+          <span class="load-n">Load</span>
+          <span class="load-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="val" id="loadVal" aria-hidden="true">–</span>
+        </button>
         <div class="tbar-end">
           <div class="save-plate" id="savePlate"></div>
           <button class="primary" id="saveBtn" hidden title="Try saving again">Try again</button>
