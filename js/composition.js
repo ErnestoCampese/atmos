@@ -23,7 +23,7 @@ const cleanFx = f => Object.fromEntries(FILTER_KEYS.map(k => [k, Math.round(num(
 const posOf = j => { const p = j.position;
   return p && typeof p === 'object' ? { pos: { x: num(p.x, 0, -1, 1), y: num(p.y, 0, -1, 1) }, height: Math.sign(num(p.height, 0, -1, 1)) }
     : (a => ({ pos: a ? { x: r2(0.25 * Math.sin(a)), y: r2(0.25 * Math.cos(a)) } : { x: 0, y: 0 }, height: 0 }))(num(j.pan, 0, -1, 1) * Math.PI / 2); };
-const toJson = t => ({ file: t.file, name: t.name, volume: r2(t.volume), pan: r2(t.pos.x), position: { x: r2(t.pos.x), y: r2(t.pos.y), height: t.height }, mode: t.mode, crossfade: t.crossfade, crossfadeSeconds: t.fade,
+const toJson = t => ({ file: t.file, name: t.name, volume: g4(t.volume), pan: r2(t.pos.x), position: { x: r2(t.pos.x), y: r2(t.pos.y), height: t.height }, mode: t.mode, crossfade: t.crossfade, crossfadeSeconds: t.fade,
   everySeconds: t.every, times: t.count, periodSeconds: t.per, varyPitch: t.varyPitch, varyVolume: t.varyVol, hitFade: t.hitFade, filters: { ...t.fx },
   reverbType: t.revType, echoType: t.echoType, trajectoryDirection: t.trajDir, trajectoryRandom: t.trajRand, seamlessLoop: t.seamless,
   image: t.img && (t.img.local ? { local: t.img.local } : { url: t.img.url }), muted: t.muted, solo: t.solo,
@@ -344,7 +344,7 @@ function setWash() {
   }, () => {});
 }
 function setMasterUI() {
-  const v = Math.round(cur.volume * 100);
+  const v = volPct(cur.volume);
   $('master').value = v; $('immVol').value = v; $('masterVal').textContent = v + '%';
   paintRange($('master')); paintRange($('immVol'));
 }
@@ -390,7 +390,7 @@ async function doSave(manual) {
       await writeFile(p, c.bgPending);
       c.background = p; c.bgPending = null;
     }
-    const data = { version: 2, name, cover: c.cover, masterVolume: r2(c.volume),
+    const data = { version: 2, name, cover: c.cover, masterVolume: g4(c.volume),
       immersion: { effect: c.effect, background: c.background, pixelArt: !!c.pixel, fill: !!c.fill }, tracks: c.tracks.map(toJson) };
     if (c.description) data.description = c.description;
     if (c.archived) data.archived = true;

@@ -23,6 +23,17 @@ const buffers = new Map();
 /* ---------- helpers ---------- */
 const uid = () => Math.random().toString(36).slice(2, 10);
 const r2 = x => Math.round(x * 100) / 100;
+/* A volume slider follows the ear, not the gain. The ear hears in ratios: with a straight line from 0 to 1, a gain
+   of 0.01 (1%) is still a clear sound, and nearly all of what can be heard is squeezed into the slider's first
+   steps. So the slider moves in decibels: 100% is the sound as it is, every step down takes away the same amount
+   (half a decibel), 1% is a whisper 50 dB down, and 0% is silence. What is saved is still the gain, as before,
+   so a composition sounds just as it did; only the figure beside it is new. */
+const VOL_DB = 50;
+const volGain = p => p <= 0 ? 0 : Math.pow(10, (p - 1) * VOL_DB / 20);                 // slider (0 to 1) -> gain
+const volPos = g => g <= 0 ? 0 : Math.max(0, Math.min(1, 1 + 20 * Math.log10(g) / VOL_DB)); // gain -> slider
+const volPct = g => { const v = Math.round(volPos(g) * 100); return g > 0 && !v ? 1 : v; };
+// a gain is saved with four figures, so even the quietest steps keep their place
+const g4 = x => +x.toPrecision(4);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const slug = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'untitled';

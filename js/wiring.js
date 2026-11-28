@@ -74,7 +74,7 @@ $('moreBtn').onclick = () => {
 $('backBtn').onclick = goBack;
 $('saveBtn').onclick = () => saveComp(true);
 $('playBtn').onclick = () => playing ? stop() : start();
-$('master').oninput = e => { cur.volume = e.target.value / 100; master.gain.setTargetAtTime(cur.volume, ctx.currentTime, 0.05); setMasterUI(); markDirty(); };
+$('master').oninput = e => { cur.volume = volGain(e.target.value / 100); master.gain.setTargetAtTime(cur.volume, ctx.currentTime, 0.05); setMasterUI(); markDirty(); };
 $('title').oninput = () => { sizeTitle(); markDirty(); };
 $('coverBtn').onclick = () => $('coverIn').click();
 $('coverChange').onclick = () => $('coverIn').click();

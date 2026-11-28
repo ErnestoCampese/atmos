@@ -190,7 +190,7 @@ $('immBtn').onclick = openImmersion;
 $('immExit').onclick = closeImmersion;
 $('immPlay').onclick = () => playing ? stop() : start();
 $('immVol').oninput = e => {
-  cur.volume = e.target.value / 100;
+  cur.volume = volGain(e.target.value / 100);
   master.gain.setTargetAtTime(cur.volume, ctx.currentTime, 0.05); setMasterUI(); markDirty();
 };
 $('immFsBtn').onclick = toggleFullscreen;

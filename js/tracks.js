@@ -253,8 +253,8 @@ function renderTrack(t) {
       ${t.missing ? missingLine(t) : `
       <div class="volw">
         <button class="mute" aria-pressed="${t.muted}" aria-label="Silence ${nameAttr}" title="${t.muted ? 'Let this sound be heard again' : 'Silence this sound'}">${muteIcon(t.muted)}</button>
-        <input type="range" class="vol" min="0" max="100" value="${Math.round(t.volume * 100)}" aria-label="Volume of ${nameAttr}" aria-valuetext="${Math.round(t.volume * 100)}%">
-        <span class="val vpct" aria-hidden="true">${Math.round(t.volume * 100)}%</span>
+        <input type="range" class="vol" min="0" max="100" value="${volPct(t.volume)}" aria-label="Volume of ${nameAttr}" aria-valuetext="${volPct(t.volume)}%">
+        <span class="val vpct" aria-hidden="true">${volPct(t.volume)}%</span>
       </div>
       <button class="chip only" role="switch" aria-checked="${t.solo}" title="Silences every other sound while this one is on">Only this<span class="sr"> sound</span></button>
       <button class="opener" aria-expanded="${!!t.fxOpen}" aria-controls="${did}">${ICO.sliders}<span class="otext">Settings</span><span class="sr"> of ${nameAttr}</span>${ICO.chev}</button>`}
@@ -332,7 +332,7 @@ function renderTrack(t) {
     t.el.querySelector('.plays').focus();
   };
   q('.vol').oninput = e => {
-    t.volume = e.target.value / 100; e.target.setAttribute('aria-valuetext', e.target.value + '%'); q('.vpct').textContent = e.target.value + '%';
+    t.volume = volGain(e.target.value / 100); e.target.setAttribute('aria-valuetext', e.target.value + '%'); q('.vpct').textContent = e.target.value + '%';
     if (t.pv) [t.pv.g, t.pv.gr].forEach(x => x.gain.setTargetAtTime(t.volume, ctx.currentTime, 0.05));
     refreshGains(); markDirty();
   };
