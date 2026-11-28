@@ -48,14 +48,10 @@ watchSeg($('homeTabs')); watchSeg($('libTabs'));
 const DIRS = ['Ahead', 'Ahead right', 'Right', 'Behind right', 'Behind', 'Behind left', 'Left', 'Ahead left'];
 const posLabel = t => {
   const r = Math.hypot(t.pos.x, t.pos.y);
-  // a sound that rises or comes down past you goes through every height: it has none of its own to say
-  const h = passing(t) && (t.trajDir === 'up' || t.trajDir === 'down') && !t.trajRand ? 0 : t.height || 0;
-  const up = h > 0 ? 'above' : h < 0 ? 'below' : '';
   // left on the listener, a sound that moves still has a path: the one drawn on the grid, close by
-  if (r < 0.05) return wandering(t) ? ['Close around you', up].filter(Boolean).join(' · ') : passing(t) ? ['Close by', up].filter(Boolean).join(' · ')
-    : h > 0 ? 'Right above you' : h < 0 ? 'Right below you' : 'All around you';
+  if (r < 0.05) return wandering(t) ? 'Close around you' : passing(t) ? 'Close by' : 'All around you';
   const dir = DIRS[(Math.round(Math.atan2(t.pos.x, t.pos.y) / (Math.PI / 4)) + 8) % 8];
-  return [dir, r < 0.35 ? 'close' : r < 0.8 ? '' : 'far', up].filter(Boolean).join(' · ');
+  return [dir, r < 0.35 ? 'close' : r < 0.8 ? '' : 'far'].filter(Boolean).join(' · ');
 };
 const missingLine = t => `<p class="warn"><b>File not found:</b> <span>${esc(t.file.split('/').pop())} is no longer in your sounds folder.</span>
        <button class="ghost sm relink">Find the file</button>
@@ -91,7 +87,7 @@ const FX_ABOUT = {
     ['Speed', 'From one breath in half a minute to one every few seconds.']]],
   movement: ['Whether the sound keeps to its place or moves around you.', [
     ['Wanders', 'It drifts to either side of its place, all the time.'],
-    ['Circles', 'It goes all the way around you, again and again.'],
+    ['Circles', 'It goes all the way around you, again and again, swinging wide from ear to ear with a little space of its own: the "8D" sound.'],
     ['Passes by', 'Each time it plays it crosses from one side of you to the other.'],
     ['How far', 'How far it drifts to either side.'],
     ['Speed', 'How long one drift or one turn takes: from about 48 seconds to 3.'],
@@ -110,17 +106,14 @@ const subsOf = (t, k) => k !== 'movement' ? FX_SUBS[k] || [] : FX_SUBS.movement.
 const subGet = (t, s) => s === 'moveFar' ? Math.round((Math.min(t.fx.movement, 99) - 1) / 0.98) : (t.fx[s] ?? FX_DEFAULTS[s]);
 const subSet = (t, s, v) => { if (s === 'moveFar') t.fx.movement = 1 + Math.round(v * 0.98); else t.fx[s] = v; };
 /* How it moves: it stays, it wanders around its place all the time, or it passes by each time it plays */
-const MOVES = [['still', 'Stays where it is'], ['sway', 'Wanders around its place'], ['round', 'Circles around you'],
-  ['lr', 'Passes by, left to right'], ['rl', 'Passes by, right to left'], ['pp', 'Passes by, back and forth'], ['rand', 'Passes by, either way'],
-  ['up', 'Passes by, from below to above'], ['down', 'Passes by, from above to below']];
+const MOVES = [['still', 'Stays where it is'], ['sway', 'Wanders around its place'], ['round', 'Circles around you (8D)'],
+  ['lr', 'Passes by, left to right'], ['rl', 'Passes by, right to left'], ['pp', 'Passes by, back and forth'], ['rand', 'Passes by, either way']];
 const WANDER = { sway: 50, round: 100 };
 const moveOf = t => passing(t) ? (t.trajRand ? 'rand' : t.trajDir) : wanderKind(wandering(t)) || 'still';
 const moveSay = t => {
   const m = moveOf(t);
   const say = m === 'still' ? 'It keeps to the place you gave it' : m === 'sway' ? 'Drifts slowly to either side of its place, all the time'
-    : m === 'round' ? 'Goes slowly all the way around you, again and again'
-    : m === 'up' ? 'Each time it plays it rises past you: under you as it starts, over you as it ends'
-    : m === 'down' ? 'Each time it plays it comes down past you: over you as it starts, under you as it ends'
+    : m === 'round' ? 'Goes slowly all the way around you, from ear to ear, like the 8D tracks'
     : m === 'pp' ? 'Each time it plays it goes around you from one side to the other, then back the next time'
     : m === 'rand' ? 'Each time it plays it goes around you from one side to the other, whichever way it happens'
     : `Each time it plays it goes around you: on your ${m === 'lr' ? 'left' : 'right'} as it starts, on your ${m === 'lr' ? 'right' : 'left'} as it ends`;
@@ -140,7 +133,6 @@ const PAD_FIG = `<svg class="pad-fig" viewBox="0 0 ${PAD} ${PAD}" aria-hidden="t
   <g class="pf-dot"><circle r="8"/><circle r="3.5"/></g>
   <circle class="pf-live" r="4"/>
 </svg>`;
-const HEIGHTS = [[-1, 'Below'], [0, 'Level'], [1, 'Above']];
 /* A sound that moves is shown where it is at this moment, while it is heard: a small gold point travelling along the
    path drawn on the grid (gold, because it is what is sounding now). The dot stays where it was put: it is the place
    the writer chose, and still the thing to drag. `h` is the play being heard now, if any. */
@@ -161,8 +153,7 @@ function paintLive(t, now, h) {
       const ps = h.pass, i = Math.floor((now - ps.when) / ps.each), c = ps.list[i];
       if (c) {
         const v = (((now - ps.when) / ps.each - i) * 2 - 1) * c.k;
-        if (c.dir === 'up' || c.dir === 'down') at = [PAD_C + x * PAD_R, PAD_C - y * PAD_R - (c.dir === 'up' ? v : -v) * 18];
-        else { const a = (c.dir === 'lr' ? v : -v) * Math.PI / 2, R = Math.min(PAD_C - 10, Math.max(r, 0.15) * PAD_R); at = [PAD_C + R * Math.sin(a), PAD_C - (y >= 0 ? 1 : -1) * R * Math.cos(a)]; }
+        { const a = (c.dir === 'lr' ? v : -v) * Math.PI / 2, R = Math.min(PAD_C - 10, Math.max(r, 0.15) * PAD_R); at = [PAD_C + R * Math.sin(a), PAD_C - (y >= 0 ? 1 : -1) * R * Math.cos(a)]; }
       }
     }
   }
@@ -174,17 +165,13 @@ function paintPad(t, el = t.el) {
   const X = v => (PAD_C + v * PAD_R).toFixed(1), Y = v => (PAD_C - v * PAD_R).toFixed(1);
   const x = t.pos.x, y = t.pos.y, r = Math.hypot(x, y), m = moveOf(t), say = posLabel(t);
   pad.querySelector('.pf-dot').setAttribute('transform', `translate(${X(x)} ${Y(y)})`);
-  pad.classList.toggle('is-all', r < 0.05 && !t.height && m === 'still');
+  pad.classList.toggle('is-all', r < 0.05 && m === 'still');
   let d = '', heads = '';
   if (m in WANDER) {
     // the arc it wanders along, at the distance the sound itself keeps (never nearer than three metres)
     const R = Math.max(r, 0.3) * PAD_R, th = r < 0.01 ? 0 : Math.atan2(x, y), A = m === 'round' ? Math.PI : swayOf(t.fx.movement);
     const at = a => `${(PAD_C + R * Math.sin(a)).toFixed(1)} ${(PAD_C - R * Math.cos(a)).toFixed(1)}`;
     d = m === 'round' ? `M${at(0)}A${R} ${R} 0 1 1 ${at(Math.PI)}A${R} ${R} 0 1 1 ${at(0)}` : `M${at(th - A)}A${R} ${R} 0 0 1 ${at(th + A)}`;
-  } else if (m === 'up' || m === 'down') {
-    // rising or coming down cannot be drawn from above: an arrow through the dot says which
-    const px = +X(x), py = +Y(y), a = py + 18, b = py - 18;
-    d = `M${px} ${a}V${b}`; heads = m === 'up' ? `M${px - 4} ${b + 6}l4-6 4 6` : `M${px - 4} ${a - 6}l4 6 4-6`;
   } else if (m !== 'still') {
     // the half circle it goes along, ahead of the listener or behind, with a head at each end it travels to
     const R = Math.min(PAD_C - 10, Math.max(r, 0.15) * PAD_R), a = PAD_C - R, b = PAD_C + R, up = y >= 0, k = up ? 6 : -6;
@@ -192,9 +179,6 @@ function paintPad(t, el = t.el) {
     heads = (m !== 'rl' ? `M${b - 4} ${PAD_C - k}l4 ${k} 4 ${-k}` : '') + (m !== 'lr' ? `M${a - 4} ${PAD_C - k}l4 ${k} 4 ${-k}` : '');
   }
   pad.querySelector('.pf-move').setAttribute('d', d); pad.querySelector('.pf-head').setAttribute('d', heads);
-  // and its height stands aside, like any control that has nothing to set
-  const hgt = el.querySelector('.hgt'), idle = m === 'up' || m === 'down';
-  hgt.classList.toggle('is-idle', idle); hgt.querySelectorAll('button').forEach(b => { b.disabled = idle; });
   pad.setAttribute('aria-valuetext', say);
   el.querySelector('.pos-say').textContent = say;
 }
@@ -291,8 +275,6 @@ function renderTrack(t) {
           <div class="fx-cell fx-place">
             <h4 id="${did}-pos">Where it is</h4>
             <div class="pad" tabindex="0" role="slider" aria-labelledby="${did}-pos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(1, Math.hypot(t.pos.x, t.pos.y)) * 100)}" aria-valuetext="${posLabel(t)}" aria-describedby="${did}-tip">${PAD_FIG}</div>
-            <div class="seg fill hgt" role="radiogroup" aria-label="Height of ${nameAttr}"><span class="seg-pill" aria-hidden="true"></span>${HEIGHTS.map(([v, w]) =>
-              `<button type="button" role="radio" aria-checked="${v === (t.height || 0)}" tabindex="${v === (t.height || 0) ? 0 : -1}" data-v="${v}"${v === (t.height || 0) ? ' class="on"' : ''}>${w}</button>`).join('')}</div>
             <p class="pos-say">${posLabel(t)}</p>
             <p class="fx-note" id="${did}-tip">Drag the dot around the listener. Best heard with headphones.</p>
           </div>
@@ -415,19 +397,6 @@ function renderTrack(t) {
     const k = e.shiftKey ? 0.25 : 0.05, x = t.pos.x + d[0] * k, y = t.pos.y + d[1] * k, at0 = !t.pos.x && !t.pos.y;
     moveTo(at0 ? d[0] * Math.max(k, 0.1) : x, at0 ? d[1] * Math.max(k, 0.1) : y);
   };
-  const hgt = q('.hgt'), hs = [...hgt.querySelectorAll('button')];
-  const setHeight = (b, focus) => {
-    hs.forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); x.tabIndex = on ? 0 : -1; });
-    t.height = +b.dataset.v; placePill(hgt, true); if (focus) b.focus();
-    applyFx(t); paintPad(t, el); markDirty();
-  };
-  hs.forEach(b => b.onclick = () => { if (!b.classList.contains('on')) setHeight(b); });
-  hgt.onkeydown = e => {
-    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!step) return;
-    e.preventDefault();
-    const to = hs[hs.indexOf(hgt.querySelector('button.on')) + step]; if (to) setHeight(to, true);
-  };
-  watchSeg(hgt);
   if (q('.seam')) q('.seam').onchange = e => {
     t.seamless = e.target.checked;
     setTimeout(() => { applySeamless(t); applyFx(t); replaceEl(t); markDirty(); }, 20);

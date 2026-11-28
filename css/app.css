@@ -816,7 +816,7 @@ input[type=range]:disabled{cursor:not-allowed;--fill:var(--mute);--rail:var(--ru
 /* the two ways a repeat may vary belong together: they move to the next line as one, never one without the other */
 .fx-how .vary{gap:var(--s2) var(--s3);min-width:0}
 .val{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
-/* where it is: the grid at its own size, the height under it as wide as the grid, then the place said in words */
+/* where it is: the grid at its own size, then the place said in words */
 .fx-place{border-right:1px solid var(--rule)}
 .pad{align-self:center;width:240px;height:240px;border:1px solid var(--edge);border-radius:var(--r-ctl);background:var(--field);overflow:hidden;
   cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -838,12 +838,6 @@ input[type=range]:disabled{cursor:not-allowed;--fill:var(--mute);--rail:var(--ru
 .pf-dot circle:first-child{stroke:var(--ink2);fill:var(--card2)}
 .pf-dot circle:last-child{fill:var(--ink);stroke:none}
 .pad:focus-visible .pf-dot circle:first-child{stroke:var(--ink);stroke-width:2.5}
-.hgt{align-self:center;width:240px;max-width:100%;height:36px}
-.hgt button{padding:0 var(--s1)}
-/* a sound that rises or comes down past you has no height of its own: the choice stands aside like any disabled control */
-.hgt.is-idle{background:transparent}
-.hgt.is-idle .seg-pill{display:none}
-.hgt.is-idle button:disabled{color:var(--mute);cursor:not-allowed}
 .pos-say{margin:0;font:600 13px/20px var(--ui);color:var(--ink)}
 /* the picture, small, beside the two words that change it */
 .pic-row{display:flex;align-items:center;gap:var(--s2)}
@@ -1144,12 +1138,11 @@ input[type=range].imm-vol::-webkit-slider-thumb{box-shadow:0 0 12px rgba(0,0,0,.
 /* the tracklist answers to its own width: half a screen, or a full one with "Your sounds" docked beside it.
    There the drawer is one column: the sound's own settings side by side, the table of effects under them */
 @container tracks (max-width:1099px){
-  /* where it is becomes a line of its own: the grid, and beside it its height and the place in words; the table under it */
+  /* where it is becomes a line of its own: the grid, and beside it the place in words; the table under it */
   .fx-body{grid-template-columns:minmax(0,1fr)}
   .fx-place{display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto auto auto 1fr;column-gap:var(--s5);align-items:start;border-right:0;border-bottom:1px solid var(--rule)}
   .fx-place>h4{grid-column:1/-1}
   .fx-place>.pad{grid-row:2/-1}
-  .fx-place>.hgt{justify-self:start}
 }
 @container tracks (max-width:912px){
   .tracks>*{--pad:var(--s4);--vol-w:96px}

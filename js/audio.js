@@ -189,11 +189,11 @@ function cutTails(silent, dest = master) {
   });
 }
 /* ---------- where a sound is ----------
-   A sound is placed around the listener's head: to the left or right, ahead or behind, near or far, above or below.
+   A sound is placed around the listener's head: to the left or right, ahead or behind, near or far.
    It is done the way the ear does it (the browser's binaural panner, "HRTF"): each ear gets the sound a little later,
    quieter and duller than the other, as a head in the way would make it. It needs headphones to be heard fully.
-   To that are added what tells distance, height and front from back: a far sound is quieter, duller, and more of its
-   space than of itself; a sound above is brighter, one below is darker; one behind is duller than one ahead, as the
+   To that are added what tells distance and front from back: a far sound is quieter, duller, and more of its
+   space than of itself; one behind is duller than one ahead, as the
    ear's own shape makes it. And every placed sound has the first few reflections of a room around it, too short to
    be heard as a room: they are what puts a sound out there, not inside the head.
    In the middle of the grid a sound is not a point at all: it is "all around you", the recording as it is, in stereo.
@@ -204,10 +204,8 @@ const NEAR = 3;          // nearer than this, a sound is no louder: the first th
 const CLOSE = 1.5;       // and nothing comes nearer than this to the middle of the head
 const ROLLOFF = 0.93;    // the edge of the grid is 10 dB quieter than close by, its corners 13
 const HRTF_GAIN = 2;     // the binaural panner comes out about 5 dB quieter than the sound that went in, more for a wide recording
-const ELEV = 55 * Math.PI / 180;
 const LAP = 1 / 12;      // a sound that wanders goes and comes back in 12 seconds, or goes once round
 const EDGE = 0.3;        // a sound heard on its own starts again where it began: it dips for this long, so the way back is unheard
-const RISE = 70 * Math.PI / 180;   // from below to above: this far under and over the level of the ears
 const distGain = d => NEAR / (NEAR + ROLLOFF * (Math.max(d, NEAR) - NEAR));
 /* "Passing by" moves the sound across each time it plays. A seamless loop never plays again, so there is nothing
    to pass: the effect is left out of it, its amount kept for when the loop is no longer seamless. */
@@ -219,12 +217,15 @@ const fxCount = t => ['reverb', 'muffled', 'underwater', 'waves'].filter(k => t.
    `s` is how much of a point it is: 0 all around you, 1 a point in a place. */
 function placeOf(t) {
   let x = t.pos.x, y = t.pos.y, r = Math.hypot(x, y);
-  const h = t.height || 0, wander = wandering(t);
+  /* There is no height: measured (.dev/place-probe.js), the browser's binaural panner gives a sound above or below
+     you the same as one at the level of your ears, so a height could only be faked with tone, and was not heard as
+     one. A height saved in a file is kept there, unused. */
+  const wander = wandering(t);
   // a sound that wanders has to be somewhere to wander from: left on the listener, it starts three metres ahead
   if (wander && r < 0.3) { if (r < 0.01) { x = 0; y = 0.3; } else { x *= 0.3 / r; y *= 0.3 / r; } r = 0.3; }
-  const over = r < 0.05, s = passing(t) || (over && !h) ? 0 : 1;
-  const d = Math.max(CLOSE, r * FIELD), el = over ? h * Math.PI / 2 : h * ELEV;
-  const th = over ? 0 : Math.atan2(x, y), rh = d * Math.cos(el);
+  const over = r < 0.05, s = passing(t) || over ? 0 : 1;
+  const d = Math.max(CLOSE, r * FIELD), el = 0;
+  const th = over ? 0 : Math.atan2(x, y), rh = d;
   // `back`: -1 straight ahead, 0 to the side or overhead, 1 straight behind
   return { s, d, th, rh, back: over ? 0 : -Math.cos(th), x: rh * Math.sin(th), y: d * Math.sin(el), z: -rh * Math.cos(th) };
 }
@@ -239,8 +240,6 @@ const rearGain = b => b < 0 ? -3 * b : -8 * b;
 const speedK = v => Math.pow(4, ((v ?? 50) - 50) / 50);
 // how far a sound wanders to either side of its place: the amount in degrees, up to 170; 100 is all the way round
 const swayOf = v => Math.min(v, 99) / 100 * 170 * Math.PI / 180;
-/* below from above, in tone: over 7 kHz a sound above is brighter, one below darker (in dB: -8 to +5) */
-const liftGain = l => l > 0 ? 5 * l : 8 * l;
 /* the first reflections of a room, for both ears: a few short taps in the first 60 ms, each from its own side (the
    far ear gets it a moment later and weaker), each a little duller than the one before */
 const roomCache = new Map();
@@ -283,10 +282,12 @@ function buildChain(t, context, dest) {
   n.wide = context.createGain(); n.dry.connect(n.wide); n.wide.connect(n.out);
   n.point = toPoint(context, 0);
   n.air = context.createBiquadFilter(); n.air.type = 'lowpass'; n.air.Q.value = 0.5;
-  n.elev = context.createBiquadFilter(); n.elev.type = 'highshelf'; n.elev.frequency.value = 7000;
   n.rear = context.createBiquadFilter(); n.rear.type = 'highshelf'; n.rear.frequency.value = 3000;
   n.panner = binaural(context);
-  n.point.connect(n.air); n.air.connect(n.elev); n.elev.connect(n.rear); n.rear.connect(n.panner); n.panner.connect(n.out);
+  // after the panner, what makes a sound that circles you an "8D" one: a wider swing from ear to ear than the
+  // panner gives (it leaves the far ear only 12 dB quieter), and a dip as it goes behind you. Still for any other sound
+  n.orbit = context.createStereoPanner(); n.orbitGain = context.createGain();
+  n.point.connect(n.air); n.air.connect(n.rear); n.rear.connect(n.panner); n.panner.connect(n.orbit); n.orbit.connect(n.orbitGain); n.orbitGain.connect(n.out);
   n.room = context.createGain(); n.rear.connect(n.room); n.room.connect(roomBus(dest));
   n.trem.connect(n.revSend); setReverbType(t, n);
   n.out.connect(dest);
@@ -325,12 +326,18 @@ function wanderRig(n, context) {
   m.bS = g(); m.bC = g(); m.busS.connect(m.bS); m.busC.connect(m.bC);
   m.rear = context.createWaveShaper(); { const N = 257, c = new Float32Array(N); for (let i = 0; i < N; i++) c[i] = rearGain(i / (N - 1) * 2 - 1); m.rear.curve = c; }
   m.bS.connect(m.rear); m.bC.connect(m.rear); m.rear.connect(n.rear.gain);
+  /* 8D, only for a sound that circles you: the side it is on also pans it (as far as ORBIT_PAN towards that ear), and
+     behind you it is a little quieter (ORBIT_DIP); `o8` turns both on (1) or off (0) */
+  m.pS = g(); m.pC = g(); m.busS.connect(m.pS); m.busC.connect(m.pC); m.pS.connect(n.orbit.pan); m.pC.connect(n.orbit.pan);
+  m.dip = context.createWaveShaper(); { const N = 257, c = new Float32Array(N); for (let i = 0; i < N; i++) c[i] = -ORBIT_DIP * Math.max(0, i / (N - 1) * 2 - 1); m.dip.curve = c; }
+  m.o8 = g(); m.bS.connect(m.dip); m.bC.connect(m.dip); m.dip.connect(m.o8); m.o8.connect(n.orbitGain.gain);
   m.sin.start(); m.cos.start();
   // where the turning is: the grid draws the sound from it. Its speed can change, so the turn so far is kept
   m.t0 = context.currentTime; m.ph0 = 0; m.hz = LAP;
   m.phase = now => m.ph0 + 2 * Math.PI * m.hz * (now - m.t0);
   return n.mv = m;
 }
+const ORBIT_PAN = 0.7, ORBIT_DIP = 0.3, ORBIT_SPACE = 0.15;
 const wanderKind = v => !v ? null : v >= 100 ? 'round' : 'sway';
 function applyFx(t, n = t.nodes, context = ctx, now) {
   const f = k => (t.fx[k] || 0) / 100;
@@ -341,7 +348,6 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
   set(n.wide.gain, Math.cos(p.s * Math.PI / 2));
   set(n.point.gain, Math.sin(p.s * Math.PI / 2) * HRTF_GAIN);
   set(n.air.frequency, 20000 * Math.pow(4500 / 20000, Math.max(0, Math.min(1, (p.d - NEAR) / (FIELD * 1.41 - NEAR)))));
-  set(n.elev.gain, liftGain(t.height || 0));
   set(n.panner.positionY, p.y);
   if (kind || n.mv) {
     const m = wanderRig(n, context);
@@ -357,6 +363,8 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
     set(m.xS.gain, a * Math.cos(p.th)); set(m.xC.gain, a * Math.sin(p.th));
     set(m.zS.gain, a * Math.sin(p.th)); set(m.zC.gain, -a * Math.cos(p.th));
     set(m.bS.gain, kind ? Math.sin(p.th) : 0); set(m.bC.gain, kind ? -Math.cos(p.th) : 0);
+    const o8 = kind === 'round' ? 1 : 0;
+    set(m.pS.gain, o8 * ORBIT_PAN * Math.cos(p.th)); set(m.pC.gain, o8 * ORBIT_PAN * Math.sin(p.th)); set(m.o8.gain, o8);
   }
   set(n.panner.positionX, kind ? 0 : p.x); set(n.panner.positionZ, kind ? 0 : p.z);
   set(n.rear.gain, kind ? 0 : rearGain(p.back));
@@ -377,7 +385,8 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
     const sw = under ? f('underwaterSway') * 2 : 0;   // 50 is how it swayed before: in cents, about a fifth of an octave each way
     set(n.sway[0].g.gain, 260 * sw); set(n.sway[1].g.gain, 120 * sw);
   }
-  set(n.revSend.gain, f('reverb') * 1.6 * wet);
+  // a sound that circles you has a little space of its own (part of the 8D sound), more if the space is turned up
+  set(n.revSend.gain, Math.max(f('reverb'), wanderKind(wandering(t)) === 'round' ? ORBIT_SPACE : 0) * 1.6 * wet);
   setReverbType(t, n);
   // how much of the sound itself stays beside its space (100: as much as the amount of space leaves), how long the
   // place waits before it answers (up to a quarter of a second), and how bright it answers (from 800 Hz up)
@@ -488,8 +497,8 @@ function retest(t) { if (t.pv) { stopTrackTest(t); trackTest(t); } }
 function noteHit(t, start, dur, loop) { (t.hits = t.hits || []).push({ start, dur, loop }); if (t.hits.length > 4) t.hits.shift(); }
 /* Passing by: on every repeat the sound crosses from one side of the listener to the other, on an arc around them at
    the distance it was given: from all the way left to all the way right (ahead of the listener or behind, as it was
-   put), or from below to above. It starts on one side as the sound starts and reaches the other as the sound ends. */
-const TRAJ = { lr: 'Left to right', rl: 'Right to left', pp: 'Back and forth', up: 'From below to above', down: 'From above to below' };
+   put). It starts on one side as the sound starts and reaches the other as the sound ends. */
+const TRAJ = { lr: 'Left to right', rl: 'Right to left', pp: 'Back and forth' };   // "from below to above" and back are gone with height: a file that has them passes left to right
 // one crossing: which way, and how much of the way (by chance, not always the whole of it)
 function crossing(t) {
   // how much of the way: from half of it to all of it
@@ -501,12 +510,8 @@ function crossing(t) {
 // where a crossing is, from its start (u = 0) to its end (u = 1), and how far behind and how high for its tone
 function crossAt(g, c, u) {
   const v = (u * 2 - 1) * c.k;
-  if (c.dir === 'up' || c.dir === 'down') {
-    const el = (c.dir === 'up' ? v : -v) * RISE, rh = g.d * Math.cos(el);
-    return { x: rh * Math.sin(g.th), y: g.d * Math.sin(el), z: -rh * Math.cos(g.th), back: -Math.cos(g.th) * Math.cos(el), lift: el / RISE };
-  }
-  const a = (c.dir === 'lr' ? v : -v) * Math.PI / 2, el = g.h * ELEV, rh = g.d * Math.cos(el);
-  return { x: rh * Math.sin(a), y: g.d * Math.sin(el), z: -g.side * rh * Math.cos(a), back: -g.side * Math.cos(a), lift: g.h };
+  const a = (c.dir === 'lr' ? v : -v) * Math.PI / 2;
+  return { x: g.d * Math.sin(a), y: 0, z: -g.side * g.d * Math.cos(a), back: -g.side * Math.cos(a) };
 }
 /* connects the source to its destination, going (if needed) through a place that moves while the sound plays.
    A sound crosses once in the time it lasts, however long: it starts on one side and arrives as it ends. A sound
@@ -516,9 +521,9 @@ function crossAt(g, c, u) {
 function trajConnect(t, context, node, dest, when, d, loopLen, roomDest) {
   if (!passing(t)) { node.connect(dest); return null; }
   const r = Math.hypot(t.pos.x, t.pos.y);
-  const g = { d: Math.max(CLOSE, r * FIELD), th: r < 0.05 ? 0 : Math.atan2(t.pos.x, t.pos.y), side: t.pos.y < 0 ? -1 : 1, h: t.height || 0 };
+  const g = { d: Math.max(CLOSE, r * FIELD), th: r < 0.05 ? 0 : Math.atan2(t.pos.x, t.pos.y), side: t.pos.y < 0 ? -1 : 1 };
   const shelf = hz => { const f = context.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = hz; return f; };
-  const fade = context.createGain(), m = toPoint(context, HRTF_GAIN), lift = shelf(7000), rear = shelf(3000), p = binaural(context);
+  const fade = context.createGain(), m = toPoint(context, HRTF_GAIN), rear = shelf(3000), p = binaural(context);
   const room = context.createGain();
   room.gain.value = 0.2 * Math.sqrt(distGain(g.d));
   const each = loopLen || d, times = loopLen ? Math.min(600, Math.ceil(1800 / each)) : 1;
@@ -532,19 +537,18 @@ function trajConnect(t, context, node, dest, when, d, loopLen, roomDest) {
     p.positionY.setValueCurveAtTime(line(pts, q => q.y), a, len);
     p.positionZ.setValueCurveAtTime(line(pts, q => q.z), a, len);
     rear.gain.setValueCurveAtTime(line(pts, q => rearGain(q.back)), a, len);
-    lift.gain.setValueCurveAtTime(line(pts, q => liftGain(q.lift)), a, len);
     if (last && Math.hypot(last.x - pts[0].x, last.y - pts[0].y, last.z - pts[0].z) > 0.5) {
       fade.gain.setValueAtTime(1, a - edge); fade.gain.linearRampToValueAtTime(0, a - 0.005);
       fade.gain.setValueAtTime(0, a); fade.gain.linearRampToValueAtTime(1, a + edge / 4);
     }
     last = pts[N - 1];
   }
-  node.connect(fade); fade.connect(m); m.connect(lift); lift.connect(rear); rear.connect(p); p.connect(dest);
+  node.connect(fade); fade.connect(m); m.connect(rear); rear.connect(p); p.connect(dest);
   rear.connect(room); room.connect(roomDest);
   p.pass = { when, each, list };
   // once the play is over, all of this is unplugged: left connected it would go on working, silent, for good,
   // and a sound passing by every few seconds would pile up a new set at each play until the browser drops sounds
-  p.drop = () => [node, fade, m, lift, rear, p, room].forEach(x => { try { x.disconnect(); } catch (e) {} });
+  p.drop = () => [node, fade, m, rear, p, room].forEach(x => { try { x.disconnect(); } catch (e) {} });
   return p;
 }
 function playOne(t, context, dest, when, sources) {
