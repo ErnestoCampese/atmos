@@ -152,18 +152,21 @@
           <svg id="icoPlay" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
           <svg id="icoStop" class="i-stop" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" hidden aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
         </button>
-        <div class="clockbox"><span class="clock" id="clock">0:00</span><small id="playState" aria-live="polite">Ready</small></div>
+        <div class="clockbox"><span class="clock" id="clock">0:00</span>
+          <span class="clock-state"><small id="playState" aria-live="polite">Ready</small>
+            <!-- how hard the browser works to play it, beside the state of play: ten ticks that fill and warm as it grows; its note says what it means -->
+            <button type="button" class="load" id="loadBtn" data-tip="load" data-level="" aria-label="Audio load: not measured yet">
+              <span class="load-n">Load</span>
+              <span class="load-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="val" id="loadVal" aria-hidden="true">–</span>
+            </button>
+          </span>
+        </div>
         <label class="master">
           <span>Volume</span>
           <input type="range" id="master" min="0" max="100" value="80">
           <span class="val" id="masterVal">80%</span>
         </label>
-        <!-- how hard the browser works to play it: ten ticks that fill and warm as it grows; its note says what it means -->
-        <button type="button" class="load" id="loadBtn" data-tip="load" data-level="" aria-label="Audio load: not measured yet">
-          <span class="load-n">Load</span>
-          <span class="load-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-          <span class="val" id="loadVal" aria-hidden="true">–</span>
-        </button>
         <div class="tbar-end">
           <div class="save-plate" id="savePlate"></div>
           <button class="primary" id="saveBtn" hidden title="Try saving again">Try again</button>
