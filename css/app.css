@@ -837,25 +837,53 @@ input[type=range]:disabled{cursor:not-allowed;--fill:var(--mute);--rail:var(--ru
 .fx-note{margin:0;font-size:12px;line-height:1.4;color:var(--mute);text-wrap:pretty}
 /* the table of effects: name, how much, what it does. The lines share whatever height the left column needs */
 .fx-eff{display:flex;flex-direction:column;min-width:0}
-.fx-row{flex:1 0 auto;display:grid;grid-template-columns:104px 288px minmax(0,1fr);column-gap:var(--s4);align-items:center;min-height:52px;
+.fx-row{flex:1 0 auto;display:grid;grid-template-columns:112px 288px minmax(0,1fr);column-gap:var(--s4);align-items:center;min-height:52px;
   padding:var(--s2) var(--pad);border-top:1px solid var(--rule);transition:background var(--t-state)}
 .fx-row:first-child{border-top:0}
-.fx-name{position:relative;font:500 13px/20px var(--ui);color:var(--ink2)}
+.fx-name{position:relative;display:flex;align-items:center;gap:var(--s1);font:500 13px/20px var(--ui);color:var(--ink2)}
+/* the ⓘ that tells what an effect does: a quiet pencil mark right after its name, ink when it is asked */
+.tip-btn{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--mute);
+  transition:color var(--t-state),background var(--t-state)}
+.tip-btn svg{width:14px;height:14px}
+.tip-btn:hover,.tip-btn[aria-describedby]{color:var(--ink);background:var(--hover-strong)}
 .fx-hint{margin:0;font-size:12px;line-height:1.4;color:var(--mute-lit);text-wrap:pretty}
 /* an effect that is on lights its line: a faint plate across it, a mark before its name, the name and its word in ink */
 .fx-row.is-on{background:var(--hover)}
 .fx-row.is-on .fx-name{color:var(--ink);font-weight:600}
 .fx-row.is-on .fx-name::before{content:"";position:absolute;left:calc(var(--s3) * -1);top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--ink)}
 .fx-row.is-on .fx-hint{color:var(--ink)}
-.fx-amt{width:288px;max-width:100%;height:36px}
-.fx-amt button{padding:0 var(--s1);white-space:nowrap}
-/* what a sound is behind are words of very different lengths: each takes the room its own length asks for */
-.fx-amt[data-k="muffled"] button{flex:1 1 auto;padding:0 var(--s2)}
-/* how it moves is a menu as wide as the amounts */
+/* how much: a slider right beside the name, its figure after it (and for "Behind a" what that amount is like) */
+.fx-main{display:flex;align-items:center;gap:var(--s3);width:288px;max-width:100%}
+.fx-amt{flex:1 1 auto;min-width:0}
+.fx-val{flex:none;width:88px;font-size:12px;font-weight:500;color:var(--ink2)}
+.fx-row.is-on .fx-val{color:var(--ink)}
+/* how it moves is a menu as wide as the sliders */
 .fx-row>select{width:100%}
-.fx-row:not(.is-on) .fx-amt button.on{color:var(--ink2)}
-.fx-row.is-on .seg-pill{background:var(--ink);box-shadow:none}
-.fx-row.is-on .fx-amt button.on{color:var(--on-ink);font-weight:600}
+/* what shapes an effect, in the room after it: each a short slider between its name and its figure */
+/* the same measures on every line, so the sliders stand in columns down the table; a place to choose takes a line of its own */
+.fx-subs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);min-width:0}
+.fx-in{flex-basis:100%}
+.fx-sub{display:inline-flex;align-items:center;gap:var(--s2);font-size:12px;color:var(--mute-lit)}
+.fx-sub-n{flex:none;width:60px}
+.fx-in .fx-sub-n{width:auto}
+.fx-sub input[type=range]{width:80px}
+.fx-sub .val{width:24px;font-size:12px;font-weight:500;color:var(--ink2)}
+.fx-row.is-on .fx-sub{color:var(--ink2)}
+.fx-row.is-on .fx-sub .val{color:var(--ink)}
+.fx-in select.kind{margin-inline:0}
+/* the note an ⓘ opens: printed stock with a hairline frame, a short sentence and a line for each slider */
+.tipbox{position:fixed;z-index:70;width:max-content;max-width:min(340px,calc(100vw - 32px));padding:var(--s3) var(--s4);
+  background:var(--card) var(--grain);border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:0 18px 40px -16px var(--shadow);
+  font-size:13px;line-height:1.45;color:var(--ink2);pointer-events:none;opacity:0;transform:translateY(-4px);
+  transition:opacity var(--t-state) var(--ease),transform var(--t-state) var(--ease)}
+.tipbox.above{transform:translateY(4px)}
+.tipbox.on{opacity:1;transform:none}
+.tip-lead{color:var(--ink);text-wrap:pretty}
+.tipbox dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s1) var(--s3);margin:var(--s2) 0 0}
+.tipbox dt{font-weight:600;color:var(--ink);white-space:nowrap}
+.tipbox dd{margin:0;text-wrap:pretty}
+.tip-now{margin-top:var(--s2);padding-top:var(--s2);border-top:1px dashed var(--rule);color:var(--mute-lit);text-wrap:pretty}
+@media (prefers-reduced-motion:reduce){.tipbox{transition:none;transform:none}}
 /* the choice that belongs to an effect ends its sentence */
 select.kind{field-sizing:content;height:28px;margin-inline:var(--s1);padding:0 var(--s5) 0 var(--s2);font-size:12px;font-weight:500;background-position:right var(--s1) center;vertical-align:middle}
 /* what is done with the sound itself, on the fold at the foot: keep it at one end, take it away at the other */
@@ -1113,8 +1141,7 @@ input[type=range].imm-vol::-webkit-slider-thumb{box-shadow:0 0 12px rgba(0,0,0,.
 @container tracks (max-width:912px){
   .tracks>*{--pad:var(--s4);--vol-w:96px}
   .fx-row{grid-template-columns:96px 272px minmax(0,1fr);column-gap:var(--s3)}
-  .fx-amt{width:272px}
-  .fx-amt[data-k="muffled"] button{padding:0 var(--s1)}
+  .fx-main{width:272px}
 }
 /* a narrow list: a sound becomes two lines, who it is, then how loud and what is inside.
    Below 720px a single line leaves the name too little room: its status ("5 effects") would be cut.
@@ -1134,7 +1161,7 @@ input[type=range].imm-vol::-webkit-slider-thumb{box-shadow:0 0 12px rgba(0,0,0,.
   .fx-how .opts:has(input[type=number]){flex:0 0 100%}
   .fx-how .opts:has(input[type=range]){flex:1 1 104px}
   .fx-row{grid-template-columns:minmax(0,1fr);row-gap:var(--s2);padding-block:var(--s3)}
-  .fx-amt{width:100%}
+  .fx-main{width:100%}
 }
 /* too narrow to dock: "Your sounds" is a sheet of its own across the foot of the window, framed by its own
    printed rule and never boxed inside the list. The page gains room under the list for as long as it is open,

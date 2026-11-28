@@ -49,7 +49,8 @@ function renderLibrary() {
 }
 /* ---------- saved sounds (presets) ---------- */
 function describePreset(d) {
-  const fx = Object.values(d.filters && typeof d.filters === 'object' ? d.filters : {}).filter(v => v > 0).length;
+  const f = d.filters && typeof d.filters === 'object' ? d.filters : {};
+  const fx = ['reverb', 'muffled', 'underwater', 'waves'].filter(k => f[k] > 0).length + (f.movement > 0 || f.trajectory > 0 ? 1 : 0);
   const mode = pick(d.mode, MODES, 'loop');
   return MODES[mode] + (d.seamlessLoop && mode === 'loop' ? ' · join hidden' : '') + (fx ? ` · ${plural(fx, 'effect', 'effects')}` : '');
 }

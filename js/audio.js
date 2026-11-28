@@ -48,11 +48,16 @@ function effectiveGain(t) {
 const FILTERS = [
   ['reverb', 'Space'],
   ['muffled', 'Behind a'],
+  ['underwater', 'Underwater'],
   ['waves', 'Rise and fall'],
   ['movement', 'How it moves']
 ];
-/* Words instead of percentages: you do not have to know what 42% of a reverb sounds like. */
-const fxWord = v => v === 0 ? 'Off' : v < 34 ? 'A little' : v < 67 ? 'Medium' : 'Strong';
+/* Every amount is saved from 0 to 100. The first seven are the effects themselves (`echo` and `thin` are kept for
+   old files, unused); the rest shape them, and their defaults are what the effect did before it could be shaped,
+   so a file without them sounds as it always did. */
+const FX_DEFAULTS = { reverb: 0, echo: 0, muffled: 0, thin: 0, waves: 0, movement: 0, trajectory: 0,
+  reverbDirect: 100, reverbWait: 0, reverbBright: 100, underwater: 0, underwaterSway: 50, wavesSpeed: 50, moveSpeed: 50, passWay: 100 };
+const FX_MAIN = ['reverb', 'muffled', 'underwater', 'waves', 'movement', 'trajectory'];
 /* Spaces: what a place gives back of a sound. Each is drawn as the answer of that place to one clap (an "impulse
    response"), made of up to four things:
    - the tail: countless reflections fused into a wash that dies away. rt = seconds for it to die away completely,
@@ -157,8 +162,8 @@ function setReverbType(t, n = t.nodes) {
   // what was sent to the old place rings out there; from now on it goes to the new one
   const bus = spaceBus(n.dest, t.revType in SPACES ? t.revType : 'cathedral');
   if (n.space === bus) return;
-  if (n.space) try { n.revSend.disconnect(n.space.in); } catch (e) {}
-  n.revSend.connect(bus.in); n.space = bus;
+  if (n.space) try { n.revTone.disconnect(n.space.in); } catch (e) {}
+  n.revTone.connect(bus.in); n.space = bus;
 }
 /* Stopping by hand means silence: the space still ringing is cut short too.
    Only where the writer presses stop (the composition's button, or a sound's own): a sound that ends by itself
@@ -202,7 +207,7 @@ const distGain = d => NEAR / (NEAR + ROLLOFF * (Math.max(d, NEAR) - NEAR));
 const noPassing = t => t.mode === 'loop' && t.seamless;
 const passing = t => (t.fx.trajectory || 0) > 0 && !noPassing(t);
 const wandering = t => passing(t) ? 0 : (t.fx.movement || 0);
-const fxCount = t => ['reverb', 'muffled', 'waves'].filter(k => t.fx[k] > 0).length + (passing(t) || wandering(t) ? 1 : 0);
+const fxCount = t => ['reverb', 'muffled', 'underwater', 'waves'].filter(k => t.fx[k] > 0).length + (passing(t) || wandering(t) ? 1 : 0);
 /* where the sound is, in metres around the head: x to the right, y up, z behind (the browser's own axes).
    `s` is how much of a point it is: 0 all around you, 1 a point in a place. */
 function placeOf(t) {
@@ -223,7 +228,10 @@ const binaural = context => {
 };
 /* front from back, in tone: above 3 kHz a sound ahead is a little brighter, one behind a good deal duller (in dB: +3 to -8) */
 const rearGain = b => b < 0 ? -3 * b : -8 * b;
-const UNDERWATER = 0.85;  // from this much of "Behind a", the sound is underwater
+// how fast "Rise and fall" breathes and a sound wanders: 50 is how it was before (9 and 12 seconds), each end four times that
+const speedK = v => Math.pow(4, ((v ?? 50) - 50) / 50);
+// how far a sound wanders to either side of its place: the amount in degrees, up to 170; 100 is all the way round
+const swayOf = v => Math.min(v, 99) / 100 * 170 * Math.PI / 180;
 /* below from above, in tone: over 7 kHz a sound above is brighter, one below darker (in dB: -8 to +5) */
 const liftGain = l => l > 0 ? 5 * l : 8 * l;
 /* the first reflections of a room, for both ears: a few short taps in the first 60 ms, each from its own side (the
@@ -257,6 +265,8 @@ function buildChain(t, context, dest) {
   n.trem = context.createGain();
   n.dry = context.createGain();
   n.revSend = context.createGain();
+  n.revWait = context.createDelay(0.3); n.revTone = context.createBiquadFilter(); n.revTone.type = 'lowpass'; n.revTone.Q.value = 0.5;
+  n.revSend.connect(n.revWait); n.revWait.connect(n.revTone);
   n.out = context.createGain(); n.dest = dest;
   // what rings on after the sound (its space) is not placed: a space is all around, and that is what makes the
   // placed sound seem to be out there in it
@@ -283,7 +293,6 @@ function buildChain(t, context, dest) {
 /* A sound that wanders turns around the listener, at the distance it was put: a little or widely to either side of
    its place, or all the way round. The place is an angle; two slow waves give its sine and cosine, which four gains
    turn into the left-right and ahead-behind of the panner. Built only for a sound that wanders. */
-const SWAY = { little: 40 * Math.PI / 180, wide: 85 * Math.PI / 180 };
 function wanderRig(n, context) {
   if (n.mv) return n.mv;
   const m = { src: {}, on: null }, g = () => { const x = context.createGain(); x.gain.value = 0; return x; };
@@ -292,12 +301,13 @@ function wanderRig(n, context) {
   m.cos.setPeriodicWave(context.createPeriodicWave(new Float32Array([0, 1]), new Float32Array([0, 0])));
   // all the way round: the angle keeps growing, so its sine and cosine are the two waves themselves
   m.src.round = [m.sin, m.cos];
-  // to either side: the angle swings, and its sine and cosine are read off a curve
-  for (const [k, a] of Object.entries(SWAY)) {
-    const S = context.createWaveShaper(), C = context.createWaveShaper(), N = 257, cs = new Float32Array(N), cc = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const v = a * (i / (N - 1) * 2 - 1); cs[i] = Math.sin(v); cc[i] = Math.cos(v); }
-    S.curve = cs; C.curve = cc; m.sin.connect(S); m.sin.connect(C);
-    m.src[k] = [S, C];
+  // to either side: the angle swings as wide as `width` makes it (its gain is the half-width over a half turn), and
+  // its sine and cosine are read off a curve
+  {
+    const S = context.createWaveShaper(), C = context.createWaveShaper(), N = 513, cs = new Float32Array(N), cc = new Float32Array(N);
+    for (let i = 0; i < N; i++) { const v = Math.PI * (i / (N - 1) * 2 - 1); cs[i] = Math.sin(v); cc[i] = Math.cos(v); }
+    S.curve = cs; C.curve = cc; m.width = context.createGain(); m.sin.connect(m.width); m.width.connect(S); m.width.connect(C);
+    m.src.sway = [S, C];
   }
   m.busS = context.createGain(); m.busC = context.createGain();
   m.xS = g(); m.xC = g(); m.zS = g(); m.zC = g();
@@ -308,10 +318,13 @@ function wanderRig(n, context) {
   m.bS = g(); m.bC = g(); m.busS.connect(m.bS); m.busC.connect(m.bC);
   m.rear = context.createWaveShaper(); { const N = 257, c = new Float32Array(N); for (let i = 0; i < N; i++) c[i] = rearGain(i / (N - 1) * 2 - 1); m.rear.curve = c; }
   m.bS.connect(m.rear); m.bC.connect(m.rear); m.rear.connect(n.rear.gain);
-  m.sin.start(); m.cos.start(); m.t0 = context.currentTime;   // when the turning began: the grid draws where the sound is from it
+  m.sin.start(); m.cos.start();
+  // where the turning is: the grid draws the sound from it. Its speed can change, so the turn so far is kept
+  m.t0 = context.currentTime; m.ph0 = 0; m.hz = LAP;
+  m.phase = now => m.ph0 + 2 * Math.PI * m.hz * (now - m.t0);
   return n.mv = m;
 }
-const wanderKind = v => !v ? null : v < 34 ? 'little' : v < 67 ? 'wide' : 'round';
+const wanderKind = v => !v ? null : v >= 100 ? 'round' : 'sway';
 function applyFx(t, n = t.nodes, context = ctx, now) {
   const f = k => (t.fx[k] || 0) / 100;
   const set = (param, v) => { if (now) param.value = v; else param.setTargetAtTime(v, context.currentTime, 0.08); };
@@ -330,6 +343,9 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
       if (kind) { m.src[kind][0].connect(m.busS); m.src[kind][1].connect(m.busC); }
       m.on = kind;
     }
+    if (kind === 'sway') set(m.width.gain, swayOf(wandering(t)) / Math.PI);
+    const hz = LAP * speedK(t.fx.moveSpeed);
+    if (hz !== m.hz) { const at = context.currentTime; m.ph0 = m.phase(at); m.t0 = at; m.hz = hz; m.sin.frequency.setValueAtTime(hz, at); m.cos.frequency.setValueAtTime(hz, at); }
     const a = kind ? p.rh : 0;
     set(m.xS.gain, a * Math.cos(p.th)); set(m.xC.gain, a * Math.sin(p.th));
     set(m.zS.gain, a * Math.sin(p.th)); set(m.zC.gain, -a * Math.cos(p.th));
@@ -344,23 +360,29 @@ function applyFx(t, n = t.nodes, context = ctx, now) {
   // to make it seem far or high, is gone: the grid does that now. A file that carries an amount of it keeps it, unused.)
   // Underwater is more than a thicker wall: what is left of the sound rings on one low note, and that note sways
   // slowly, as water moving over the ears makes it.
-  const under = f('muffled') >= UNDERWATER;
-  set(n.lp.frequency, under ? 620 : 20000 * Math.pow(250 / 20000, f('muffled')));
-  set(n.lp.Q, under ? 8 : 0.5);
+  const under = f('underwater') > 0, u = f('underwater');
+  set(n.lp.frequency, Math.min(20000 * Math.pow(250 / 20000, f('muffled')), under ? 1500 * Math.pow(350 / 1500, u) : 20000));
+  set(n.lp.Q, under ? 3 + 8 * u : 0.5);
   if (under || n.sway) {
     if (!n.sway) {
       n.sway = [[0.31, 0], [0.83, 0]].map(([hz]) => { const o = context.createOscillator(), g = context.createGain(); o.frequency.value = hz; g.gain.value = 0; o.connect(g); g.connect(n.lp.detune); o.start(); return { o, g }; });
     }
-    set(n.sway[0].g.gain, under ? 260 : 0); set(n.sway[1].g.gain, under ? 120 : 0);   // in cents: about a fifth of an octave each way
+    const sw = under ? f('underwaterSway') * 2 : 0;   // 50 is how it swayed before: in cents, about a fifth of an octave each way
+    set(n.sway[0].g.gain, 260 * sw); set(n.sway[1].g.gain, 120 * sw);
   }
   set(n.revSend.gain, f('reverb') * 1.6 * wet);
-  set(n.dry.gain, 1 - f('reverb') * 0.65);
+  // how much of the sound itself stays beside its space (100: as much as the amount of space leaves), how long the
+  // place waits before it answers (up to a quarter of a second), and how bright it answers (from 800 Hz up)
+  set(n.dry.gain, (1 - f('reverb') * 0.65) * (t.fx.reverbDirect ?? 100) / 100);
+  set(n.revWait.delayTime, 0.25 * f('reverbWait'));
+  set(n.revTone.frequency, 800 * Math.pow(25, (t.fx.reverbBright ?? 100) / 100));
   set(n.trem.gain, 1 - f('waves') * 0.45);
   set(n.tremDepth.gain, f('waves') * 0.45);
+  set(n.tremLfo.frequency, 0.11 * speedK(t.fx.wavesSpeed));
 }
 function disposeChain(n) {
   try { n.tremLfo.stop(); if (n.mv) { n.mv.sin.stop(); n.mv.cos.stop(); } if (n.sway) n.sway.forEach(x => x.o.stop()); } catch (e) {}
-  [n.out, n.revSend, n.room, n.passRoom].forEach(x => { try { x.disconnect(); } catch (e) {} });
+  [n.out, n.revSend, n.revTone, n.room, n.passRoom].forEach(x => { try { x.disconnect(); } catch (e) {} });
 }
 function refreshGains() {
   if (!cur) return;
@@ -462,8 +484,9 @@ function noteHit(t, start, dur, loop) { (t.hits = t.hits || []).push({ start, du
 const TRAJ = { lr: 'Left to right', rl: 'Right to left', pp: 'Back and forth', up: 'From below to above', down: 'From above to below' };
 // one crossing: which way, and how much of the way (by chance, not always the whole of it)
 function crossing(t) {
-  let dir = t.trajDir, k = 1;
-  if (t.trajRand) { dir = Math.random() < 0.5 ? 'lr' : 'rl'; k = 0.6 + Math.random() * 0.4; }
+  // how much of the way: from half of it to all of it
+  let dir = t.trajDir, k = 0.5 + 0.5 * (t.fx.passWay ?? 100) / 100;
+  if (t.trajRand) { dir = Math.random() < 0.5 ? 'lr' : 'rl'; k *= 0.6 + Math.random() * 0.4; }
   else if (dir === 'pp') { t.ppFlip = !t.ppFlip; dir = t.ppFlip ? 'lr' : 'rl'; }
   return { dir, k };
 }

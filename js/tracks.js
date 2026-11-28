@@ -69,32 +69,56 @@ const num2 = i => String(i + 1).padStart(2, '0');
 const fxWords = t => { const n = fxCount(t); return n ? plural(n, 'effect', 'effects') : ''; };
 const openerText = t => MODES[t.mode] + (fxWords(t) ? ' · ' + fxWords(t) : '');
 const muteIcon = on => on ? ICO.volX : ICO.vol;
-/* How much of an effect, chosen among its words: each word is a set amount. An amount saved earlier
-   that lies between two words shows the nearer one and keeps sounding as it is until another is chosen. */
-const AMOUNTS = [[0, 'Off'], [22, 'A little'], [50, 'Medium'], [80, 'Strong']];
-/* One effect is told by what it resembles, not by how much: what stands between you and the sound */
-const THROUGH = [[0, 'Off'], [30, 'Curtain'], [62, 'Window'], [78, 'Wall'], [90, 'Underwater']];
-const amountsOf = k => k === 'muffled' ? THROUGH : AMOUNTS;
-const amountAt = (k, v) => { if (!v) return 0; const a = amountsOf(k); let at = 1; for (let i = 2; i < a.length; i++) if (Math.abs(a[i][0] - v) < Math.abs(a[at][0] - v)) at = i; return at; };
-/* What each effect does. The space has a choice of its own (which place): its sentence is that choice, there whether
-   the effect is on or off, and then what the chosen place sounds like and the scenes it is for; choosing one turns
-   the effect on */
-const FX_SAY = { reverb: 'As in' };
-const FX_TEXT = {
-  muffled: 'Dulled, as when something stands between you and the sound',
-  under: 'Dull and ringing, swaying slowly, as with your head underwater',
-  waves: 'Slowly louder and softer on its own, like breathing'
+/* Each effect is an amount from 0 to 100 on a slider, and some have more sliders that shape them (`FX_SUBS`).
+   "Behind a" also says what the amount resembles, so the line reads as a sentence: Behind a … window. */
+const THROUGH = [[45, 'curtain'], [70, 'window'], [100, 'wall']];
+const fxValue = (k, v) => k === 'muffled' && v ? `${v} · ${THROUGH.find(([a]) => v <= a)[1]}` : String(v);
+/* What each effect does, and each of its sliders, for the tooltip beside its name: what it is first, then one line per
+   slider. Said plainly and exactly, for someone who is not a sound engineer. */
+const FX_ABOUT = {
+  reverb: ['What the place around the sound gives back of it.', [
+    ['Amount', 'How much of the place you hear.'],
+    ['As in', 'Which place. A small room rings short, a cathedral long.'],
+    ['Direct', 'How much of the sound itself you still hear beside its echo.'],
+    ['Wait', 'The silence before the place answers. Longer makes it feel bigger.'],
+    ['Brightness', 'A bright place, like stone, or a dull one, like wood and cloth.']]],
+  muffled: ['Something stands between you and the sound and dulls it: a curtain at the low end, a window, a wall at the top.', []],
+  underwater: ['As with your head underwater: dull, ringing on one low note.', [
+    ['Depth', 'How far under you are: the deeper, the duller and the more it rings.'],
+    ['Sway', 'How much the water moving over your ears bends the sound.']]],
+  waves: ['The sound grows louder and softer on its own, like breathing.', [
+    ['Amount', 'How far it falls away each time.'],
+    ['Speed', 'From one breath in half a minute to one every few seconds.']]],
+  movement: ['Whether the sound keeps to its place or moves around you.', [
+    ['Wanders', 'It drifts to either side of its place, all the time.'],
+    ['Circles', 'It goes all the way around you, again and again.'],
+    ['Passes by', 'Each time it plays it crosses from one side of you to the other.'],
+    ['How far', 'How far it drifts to either side.'],
+    ['Speed', 'How long one drift or one turn takes: from about 48 seconds to 3.'],
+    ['Of the way', 'How much of the crossing it makes, from half to all of it.']]]
 };
+// the sliders that shape an effect: [saved key, name]. "How it moves" shows only those of the way it moves
+const FX_SUBS = {
+  reverb: [['reverbDirect', 'Direct'], ['reverbWait', 'Wait'], ['reverbBright', 'Brightness']],
+  underwater: [['underwaterSway', 'Sway']],
+  waves: [['wavesSpeed', 'Speed']],
+  movement: [['moveFar', 'How far'], ['moveSpeed', 'Speed'], ['passWay', 'Of the way']]
+};
+const SUB_FOR = { still: [], sway: ['moveFar', 'moveSpeed'], round: ['moveSpeed'] };
+const subsOf = (t, k) => k !== 'movement' ? FX_SUBS[k] || [] : FX_SUBS.movement.filter(([s]) => (SUB_FOR[moveOf(t)] || ['passWay']).includes(s));
+// "How far" is the sway kept in `movement` (1 to 99; 100 is all the way round), shown from 0 to 100
+const subGet = (t, s) => s === 'moveFar' ? Math.round((Math.min(t.fx.movement, 99) - 1) / 0.98) : (t.fx[s] ?? FX_DEFAULTS[s]);
+const subSet = (t, s, v) => { if (s === 'moveFar') t.fx.movement = 1 + Math.round(v * 0.98); else t.fx[s] = v; };
 /* How it moves: it stays, it wanders around its place all the time, or it passes by each time it plays */
-const MOVES = [['still', 'Stays where it is'], ['little', 'Wanders a little'], ['wide', 'Wanders widely'], ['round', 'Circles around you'],
+const MOVES = [['still', 'Stays where it is'], ['sway', 'Wanders around its place'], ['round', 'Circles around you'],
   ['lr', 'Passes by, left to right'], ['rl', 'Passes by, right to left'], ['pp', 'Passes by, back and forth'], ['rand', 'Passes by, either way'],
   ['up', 'Passes by, from below to above'], ['down', 'Passes by, from above to below']];
-const WANDER = { little: 22, wide: 50, round: 80 };
+const WANDER = { sway: 50, round: 100 };
 const moveOf = t => passing(t) ? (t.trajRand ? 'rand' : t.trajDir) : wanderKind(wandering(t)) || 'still';
 const moveSay = t => {
   const m = moveOf(t);
-  const say = m === 'still' ? 'It keeps to the place you gave it' : m === 'little' ? 'Drifts slowly to either side of its place, all the time'
-    : m === 'wide' ? 'Drifts slowly, far to either side of its place' : m === 'round' ? 'Goes slowly all the way around you, again and again'
+  const say = m === 'still' ? 'It keeps to the place you gave it' : m === 'sway' ? 'Drifts slowly to either side of its place, all the time'
+    : m === 'round' ? 'Goes slowly all the way around you, again and again'
     : m === 'up' ? 'Each time it plays it rises past you: under you as it starts, over you as it ends'
     : m === 'down' ? 'Each time it plays it comes down past you: over you as it starts, under you as it ends'
     : m === 'pp' ? 'Each time it plays it goes around you from one side to the other, then back the next time'
@@ -129,7 +153,7 @@ function paintLive(t, now, h) {
       // it turns around the listener: the same slow wave the engine runs, read at this moment
       const mv = t.nodes && t.nodes.mv;
       if (mv && mv.on) {
-        const ph = 2 * Math.PI * LAP * (now - mv.t0), a = (r < 0.01 ? 0 : Math.atan2(x, y)) + (m === 'round' ? ph : SWAY[m] * Math.sin(ph));
+        const ph = mv.phase(now), a = (r < 0.01 ? 0 : Math.atan2(x, y)) + (m === 'round' ? ph : swayOf(t.fx.movement) * Math.sin(ph));
         const R = Math.max(r, 0.3) * PAD_R; at = [PAD_C + R * Math.sin(a), PAD_C - R * Math.cos(a)];
       }
     } else if (h.pass) {
@@ -154,7 +178,7 @@ function paintPad(t, el = t.el) {
   let d = '', heads = '';
   if (m in WANDER) {
     // the arc it wanders along, at the distance the sound itself keeps (never nearer than three metres)
-    const R = Math.max(r, 0.3) * PAD_R, th = r < 0.01 ? 0 : Math.atan2(x, y), A = m === 'round' ? Math.PI : SWAY[m];
+    const R = Math.max(r, 0.3) * PAD_R, th = r < 0.01 ? 0 : Math.atan2(x, y), A = m === 'round' ? Math.PI : swayOf(t.fx.movement);
     const at = a => `${(PAD_C + R * Math.sin(a)).toFixed(1)} ${(PAD_C - R * Math.cos(a)).toFixed(1)}`;
     d = m === 'round' ? `M${at(0)}A${R} ${R} 0 1 1 ${at(Math.PI)}A${R} ${R} 0 1 1 ${at(0)}` : `M${at(th - A)}A${R} ${R} 0 0 1 ${at(th + A)}`;
   } else if (m === 'up' || m === 'down') {
@@ -219,25 +243,23 @@ function renderTrack(t) {
   /* a line of the table: the name, the control right beside it, then what it does. Most effects are an amount in
      words; how it moves is a choice among sentences */
   const fxRow = ([k, label]) => {
-    const v = t.fx[k] || 0, by = `aria-labelledby="${did}-${k}"`;
-    let on = v > 0, ctl, hint = esc(FX_TEXT[k === 'muffled' && v / 100 >= UNDERWATER ? 'under' : k] || '');
+    const v = t.fx[k] || 0, by = `${did}-${k}`;
+    let on = v > 0, ctl;
     if (k === 'movement') {
       const m = moveOf(t); on = m !== 'still';
       // a seamless loop never starts again, so it cannot pass by: those ways stay in the list, set aside under the reason
       const opt = ([id, l]) => `<option value="${id}" ${m === id ? 'selected' : ''}>${l}</option>`, idle = noPassing(t);
-      ctl = `<select class="moves" ${by}>${MOVES.slice(0, 4).map(opt).join('')}${idle ? '<optgroup label="Not for a seamless loop" disabled>' : ''}${MOVES.slice(4).map(opt).join('')}${idle ? '</optgroup>' : ''}</select>`;
-      hint = esc(moveSay(t));
+      ctl = `<select class="moves" aria-labelledby="${by}">${MOVES.slice(0, 3).map(opt).join('')}${idle ? '<optgroup label="Not for a seamless loop" disabled>' : ''}${MOVES.slice(3).map(opt).join('')}${idle ? '</optgroup>' : ''}</select>`;
     } else {
-      const at = amountAt(k, v), say = FX_SAY[k];
-      ctl = `<div class="seg fill fx-amt" role="radiogroup" ${by} data-k="${k}"><span class="seg-pill" aria-hidden="true"></span>${amountsOf(k).map(([a, w], i) =>
-        `<button type="button" role="radio" aria-checked="${i === at}" tabindex="${i === at ? 0 : -1}" data-v="${a}"${i === at ? ' class="on"' : ''}>${w}</button>`).join('')}</div>`;
-      if (say) hint = `${esc(say)} ${revKind} <span class="sp-say">${esc((SPACES[t.revType] || SPACES.cathedral).say)}</span>`;
+      ctl = `<span class="fx-main"><input type="range" class="fx-amt" data-k="${k}" min="0" max="100" value="${v}" aria-labelledby="${by}" aria-valuetext="${fxValue(k, v)}"><span class="val fx-val" aria-hidden="true">${fxValue(k, v)}</span></span>`;
     }
+    const subs = (k === 'reverb' ? `<span class="fx-sub fx-in"><span class="fx-sub-n">As in</span>${revKind}</span>` : '') + subsOf(t, k).map(([s, n]) => { const sv = subGet(t, s);
+      return `<label class="fx-sub"><span class="fx-sub-n">${n}</span><input type="range" class="fx-subr" data-s="${s}" min="0" max="100" value="${sv}" aria-label="${label}: ${n}" aria-valuetext="${sv}"><span class="val" aria-hidden="true">${sv}</span></label>`; }).join('');
     return `
             <div class="fx-row${on ? ' is-on' : ''}" data-fx="${k}">
-              <span class="fx-name" id="${did}-${k}">${label}</span>
+              <span class="fx-name"><span id="${by}">${label}</span><button type="button" class="tip-btn" data-tip="${k}" aria-label="What ${label} does">${ICO.info}</button></span>
               ${ctl}
-              <p class="fx-hint">${hint}</p>
+              <div class="fx-subs">${subs}</div>
             </div>`;
   };
   const nameAttr = esc(t.name);
@@ -339,40 +361,37 @@ function renderTrack(t) {
   // choosing a place means wanting to hear it: an effect that was off comes on, at its middle amount
   q('.revtype').onchange = e => {
     t.revType = e.target.value; setReverbType(t); markDirty();
-    q('.sp-say').textContent = SPACES[t.revType].say;
     if (!t.fx.reverb) { t.fx.reverb = 50; applyFx(t); replaceEl(t); t.el.querySelector('.revtype').focus(); }
   };
-  const rowOn = (k, on) => q(`.fx-row[data-fx="${k}"]`).classList.toggle('is-on', on);
   /* how it moves: one choice sets the two amounts behind it. The sound starts again, on its own or in the
-     composition, so the new way of moving is heard at once and nothing still playing keeps the old one */
+     composition, so the new way of moving is heard at once and nothing still playing keeps the old one. Its sliders
+     are those of the new way, so the line is drawn again */
   q('.moves').onchange = e => {
     const m = e.target.value, pass = !(m in WANDER) && m !== 'still';
-    t.fx.movement = WANDER[m] || 0; t.fx.trajectory = pass ? 100 : 0;
+    t.fx.movement = m === 'sway' && wanderKind(t.fx.movement) === 'sway' ? t.fx.movement : WANDER[m] || 0; t.fx.trajectory = pass ? 100 : 0;
     if (pass) { t.trajRand = m === 'rand'; if (!t.trajRand) t.trajDir = m; }
-    rowOn('movement', m !== 'still'); q('.fx-row[data-fx="movement"] .fx-hint').textContent = moveSay(t);
-    applyFx(t); paintPad(t, el); retest(t); setOpener(t); markDirty();
+    applyFx(t); retest(t); markDirty();
     if (playing) resetTrack(t, ctx.currentTime + 0.05);
+    replaceEl(t); t.el.querySelector('.moves').focus();
   };
-  /* an amount is chosen like a word in a list: a click, or the arrow keys once it has the focus */
-  el.querySelectorAll('.fx-amt').forEach(seg => {
-    const k = seg.dataset.k, bs = [...seg.querySelectorAll('button')];
-    const choose = (b, focus) => {
-      bs.forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); x.tabIndex = on ? 0 : -1; });
-      t.fx[k] = +b.dataset.v;
-      seg.closest('.fx-row').classList.toggle('is-on', t.fx[k] > 0);
-      placePill(seg, true);
-      if (focus) b.focus();
-      // what the effect does is said again when the word chosen changes what it is (underwater is not a thicker wall)
-      if (k === 'muffled') seg.closest('.fx-row').querySelector('.fx-hint').textContent = FX_TEXT[t.fx[k] / 100 >= UNDERWATER ? 'under' : k];
+  /* an amount is set on its slider: arrows by 1, Page Up and Page Down by 10, the figure beside it said with it */
+  el.querySelectorAll('.fx-amt').forEach(r => {
+    const k = r.dataset.k, row = r.closest('.fx-row'), val = row.querySelector('.fx-val');
+    r.oninput = () => {
+      t.fx[k] = +r.value; const say = fxValue(k, t.fx[k]);
+      val.textContent = say; r.setAttribute('aria-valuetext', say);
+      row.classList.toggle('is-on', t.fx[k] > 0);
       applyFx(t); setOpener(t); markDirty();
     };
-    bs.forEach(b => b.onclick = () => { if (!b.classList.contains('on')) choose(b); });
-    seg.onkeydown = e => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!step) return;
-      e.preventDefault();
-      const to = bs[bs.indexOf(seg.querySelector('button.on')) + step]; if (to) choose(to, true);
+  });
+  el.querySelectorAll('.fx-subr').forEach(r => {
+    const s = r.dataset.s, val = r.nextElementSibling;
+    r.oninput = () => {
+      subSet(t, s, +r.value); val.textContent = r.value; r.setAttribute('aria-valuetext', r.value);
+      applyFx(t); paintPad(t, el); markDirty();
     };
-    watchSeg(seg);
+    // how much of the way is laid out when a crossing starts: a sound heard on its own starts again to let it be heard
+    if (s === 'passWay') r.onchange = () => retest(t);
   });
   /* where it is: press or drag on the grid and the sound goes there; the arrow keys move it a step, Home (or a
      double click) puts it back all around you. Right on the listener it is all around, so the dot catches there. */
@@ -822,3 +841,46 @@ async function putBackTrack() {
   markDirty();
   toast(`“${t.name}” is back`);
 }
+
+/* ---------- what an effect does: its own tooltip ----------
+   The ⓘ beside an effect's name opens a small printed note under it: what the effect is, one line for each of its
+   sliders, and for a place or a way of moving what the chosen one does now. It opens when the pointer rests on the ⓘ
+   (after a moment, so passing over it does nothing), when the ⓘ has the focus, or on a click; it closes when the
+   pointer or the focus leaves, or with Escape. It is a note, not a dialog: nothing inside it can be clicked. */
+const tipBox = document.createElement('div');
+tipBox.className = 'tipbox'; tipBox.id = 'tipbox'; tipBox.setAttribute('role', 'tooltip'); tipBox.hidden = true;
+document.body.appendChild(tipBox);
+let tipFor = null, tipTimer = 0;
+function tipHtml(btn) {
+  const k = btn.dataset.tip, [lead, lines] = FX_ABOUT[k], t = cur && cur.tracks.find(x => x.el === btn.closest('.track'));
+  const now = !t ? '' : k === 'reverb' ? `${(SPACES[t.revType] || SPACES.cathedral).label.replace(/^./, c => c.toUpperCase())}. ${(SPACES[t.revType] || SPACES.cathedral).say}.`
+    : k === 'movement' ? moveSay(t) + '.' : '';
+  return `<p class="tip-lead">${esc(lead)}</p>${lines.length ? `<dl>${lines.map(([n, d]) => `<dt>${esc(n)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>` : ''}${now ? `<p class="tip-now">${esc(now)}</p>` : ''}`;
+}
+function showTip(btn) {
+  clearTimeout(tipTimer);
+  if (tipFor && tipFor !== btn) tipFor.removeAttribute('aria-describedby');
+  tipFor = btn; tipBox.innerHTML = tipHtml(btn); tipBox.hidden = false; btn.setAttribute('aria-describedby', 'tipbox');
+  placeTip(); requestAnimationFrame(() => tipBox.classList.add('on'));
+}
+// under the ⓘ, its left edge at the ⓘ's; above it if the window has no room below; never past the window's sides.
+// When the page scrolls (as it does when the ⓘ takes the focus) the note follows it, and goes once the ⓘ is out of sight
+function placeTip() {
+  if (!tipFor) return;
+  const b = tipFor.getBoundingClientRect(), w = tipBox.offsetWidth, h = tipBox.offsetHeight, gap = 8, edge = 16;
+  if (!b.width || b.bottom < 0 || b.top > innerHeight) { hideTip(); return; }
+  const x = Math.max(edge, Math.min(b.left - 12, innerWidth - w - edge)), below = b.bottom + gap + h <= innerHeight - edge;
+  tipBox.style.left = x + 'px'; tipBox.style.top = (below ? b.bottom + gap : b.top - gap - h) + 'px';
+  tipBox.classList.toggle('above', !below);
+}
+function hideTip() {
+  clearTimeout(tipTimer); if (!tipFor) return;
+  tipFor.removeAttribute('aria-describedby'); tipFor = null; tipBox.classList.remove('on'); tipBox.hidden = true;
+}
+document.addEventListener('pointerover', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (!b || b === tipFor) return; clearTimeout(tipTimer); tipTimer = setTimeout(() => showTip(b), 250); });
+document.addEventListener('pointerout', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (!b || b.contains(e.relatedTarget)) return; clearTimeout(tipTimer); if (document.activeElement !== b) hideTip(); });
+document.addEventListener('focusin', e => { if (e.target.classList && e.target.classList.contains('tip-btn') && e.target.matches(':focus-visible')) showTip(e.target); });
+document.addEventListener('focusout', e => { if (e.target === tipFor) hideTip(); });
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.tip-btn'); if (b) { if (tipFor !== b) showTip(b); } else hideTip(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipFor) { hideTip(); e.stopPropagation(); } }, true);
+addEventListener('scroll', placeTip, true); addEventListener('resize', placeTip);
